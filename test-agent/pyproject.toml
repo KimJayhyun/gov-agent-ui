@@ -1,0 +1,10 @@
+[project]
+name = "test-agent"
+version = "0.1.0"
+description = "Local CLOVA Studio Gov Agent v2 mock server"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[tool.uv]
+package = false
