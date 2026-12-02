@@ -3,13 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent } from "react";
 import type { ChatRequest, ChatResponse } from "../lib/chat-contract";
-import { chatFixtures } from "../lib/chat-fixtures";
 import styles from "./chat.module.css";
 
 const examples = [
-  { label: "일반 질문", message: chatFixtures.completed.request.message },
-  { label: "되묻기", message: chatFixtures.inputRequired.request.message },
-  { label: "작업 실패", message: chatFixtures.taskFailed.request.message },
+  { label: "에이전트 안내", message: "어떤 질문에 답할 수 있나요?" },
+  { label: "민원 서류", message: "주민등록표 등본은 어떻게 발급받나요?" },
+  { label: "공공 서비스", message: "정부24에서 어떤 서비스를 이용할 수 있나요?" },
 ];
 
 type Entry = {
@@ -23,42 +22,38 @@ type ChatContext = {
   pendingTaskId?: string;
 };
 
-async function sendFixtureMessage(request: ChatRequest): Promise<ChatResponse> {
-  await new Promise<void>((resolve) => setTimeout(resolve, 450));
+const connectionError = {
+  status: "error",
+  code: "upstream_error",
+  text: "채팅 서버에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.",
+} satisfies ChatResponse;
 
-  const { message, taskId } = request;
-  const contextId = request.contextId ?? crypto.randomUUID();
-  if (message === "/upstream-error") {
-    return chatFixtures.upstreamError.response;
-  }
-  if (message === chatFixtures.taskFailed.request.message) {
-    return {
-      ...chatFixtures.taskFailed.response,
-      contextId,
-      taskId: taskId ?? crypto.randomUUID(),
-    };
-  }
-  if (taskId) {
-    return {
-      ...chatFixtures.resumed.response,
-      contextId,
-      taskId,
-      text: message === chatFixtures.resumed.request.message
-        ? chatFixtures.resumed.response.text
-        : `${message}\n\n입력하신 답변을 반영했습니다.`,
-    };
-  }
-  if (message === chatFixtures.inputRequired.request.message) {
-    return { ...chatFixtures.inputRequired.response, contextId, taskId: crypto.randomUUID() };
-  }
-  return {
-    ...chatFixtures.completed.response,
-    contextId,
-    taskId: crypto.randomUUID(),
-    text: message === chatFixtures.completed.request.message
-      ? chatFixtures.completed.response.text
-      : `${chatFixtures.completed.response.text}\n\n${message}`,
-  };
+function isChatResponse(value: unknown): value is ChatResponse {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+
+  const { status, code, text, contextId, taskId } = value as Record<string, unknown>;
+  if (typeof text !== "string") return false;
+
+  const hasTask = typeof contextId === "string" && typeof taskId === "string";
+  if (status === "completed" || status === "input_required") return hasTask;
+  if (status !== "error") return false;
+  if (code === "task_failed") return hasTask;
+  return (
+    contextId === undefined && taskId === undefined &&
+    (code === "invalid_request" || code === "server_error" || code === "upstream_error" || code === "timeout")
+  );
+}
+
+async function requestChat(request: ChatRequest, signal: AbortSignal): Promise<ChatResponse> {
+  const response = await fetch("/api/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(request),
+    signal,
+  });
+  const body: unknown = await response.json();
+  if (!isChatResponse(body) || (!response.ok && body.status !== "error")) return connectionError;
+  return body;
 }
 
 export function Chat() {
@@ -68,7 +63,7 @@ export function Chat() {
   const [sending, setSending] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const conversationEnd = useRef<HTMLDivElement>(null);
-  const activeRequest = useRef<number | null>(null);
+  const activeRequest = useRef<AbortController | null>(null);
   const sequence = useRef(0);
 
   useEffect(() => {
@@ -77,12 +72,19 @@ export function Chat() {
     }
   }, [entries, sending]);
 
+  useEffect(() => () => {
+    const controller = activeRequest.current;
+    activeRequest.current = null;
+    controller?.abort();
+  }, []);
+
   async function sendMessage(value: string) {
     const message = value.trim();
     if (!message || activeRequest.current !== null) return;
 
     const id = ++sequence.current;
-    activeRequest.current = id;
+    const controller = new AbortController();
+    activeRequest.current = controller;
     const request: ChatRequest = context?.pendingTaskId
       ? { message, contextId: context.contextId, taskId: context.pendingTaskId }
       : { message, contextId: context?.contextId };
@@ -94,11 +96,11 @@ export function Chat() {
 
     let response: ChatResponse;
     try {
-      response = await sendFixtureMessage(request);
+      response = await requestChat(request, controller.signal);
     } catch {
-      response = chatFixtures.upstreamError.response;
+      response = connectionError;
     }
-    if (activeRequest.current !== id) return;
+    if (activeRequest.current !== controller) return;
 
     if ("contextId" in response) {
       setContext({
@@ -114,7 +116,9 @@ export function Chat() {
   }
 
   function resetChat() {
+    const controller = activeRequest.current;
     activeRequest.current = null;
+    controller?.abort();
     setEntries([]);
     setDraft("");
     setContext(undefined);
@@ -141,7 +145,6 @@ export function Chat() {
           <div className={styles.brand}>
             <span className={styles.brandMark} aria-hidden="true" />
             <span>Gov Agent</span>
-            <span className={styles.mode}>샘플 모드</span>
           </div>
           <button type="button" className={styles.reset} onClick={resetChat}>
             <span aria-hidden="true">+</span> 새 대화

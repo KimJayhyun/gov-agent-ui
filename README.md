@@ -1,19 +1,22 @@
 # Gov Agent UI
 
-CLOVA Studio Gov 에이전트용 Next.js 앱입니다. 로컬 개발에 Node.js 20.9 이상과 npm을 사용합니다.
+CLOVA Studio Gov 에이전트용 Next.js 앱입니다. 로컬 개발에는 Node.js 20.9 이상, npm, uv가 필요합니다.
 
-## Next.js 실행
+## 로컬에서 실행
 
 ```bash
-npm ci
-./start-ui.sh
+./start-local.sh
 ```
 
-채팅 화면은 `http://localhost:3000`에서 열립니다. 다른 포트에서 실행하려면 `./start-ui.sh --port 3001`을 사용합니다. 화면은 샘플 응답으로 동작하며, `/ask`로 되묻기를, `/fail`로 작업 실패를 확인할 수 있습니다.
+`http://localhost:3000`을 엽니다. 다른 UI 포트가 필요하면 `./start-local.sh --port 3001`을 사용합니다. 스크립트가 모의 서버용 포트를 자동으로 선택하고, 필요한 경우 Next.js 의존성을 설치합니다. Ctrl+C로 두 서버를 함께 종료할 수 있습니다.
 
-## 서버 API 실행
+채팅 화면은 Next.js의 `/api/chat`을 호출합니다. 통합 실행은 해당 프로세스에 모의 서버 연결 설정을 전달하므로 `.env.local`을 만들 필요가 없습니다. 채팅창에 `/ask`를 보내면 되묻기를, `/fail`을 보내면 작업 실패를 확인할 수 있습니다.
 
-`./start-ui.sh`를 실행하기 전에 저장소 루트에서 `.env.example`을 `.env.local`로 복사합니다. 별도 터미널에서 `./start-test-agent.sh`를 실행한 뒤 다음 요청으로 Next.js 서버와 모의 서버 간 연동을 확인할 수 있습니다. CLOVA API 키는 서버 환경변수로만 읽습니다.
+개별 실행은 `./start-test-agent.sh`와 `./start-ui.sh`를 사용합니다. UI 서버를 개별 실행할 때는 `.env.example`을 참고해 `.env.local`에 연결할 에이전트 설정을 지정합니다.
+
+## 서버 API 직접 호출
+
+두 서버가 실행 중이면 다음 요청으로 연동을 확인할 수 있습니다. CLOVA API 키는 서버 환경변수로만 읽습니다.
 
 ```bash
 curl -sS http://localhost:3000/api/chat \
@@ -23,7 +26,7 @@ curl -sS http://localhost:3000/api/chat \
 
 ## 채팅 API 계약
 
-`POST /api/chat`은 JSON 요청을 CLOVA A2A의 `SendMessage`로 전달합니다. 공통 타입은 [chat-contract.ts](lib/chat-contract.ts), 요청·응답 예제는 [chat-fixtures.ts](lib/chat-fixtures.ts)에 있습니다. 다음 통합 단계에서 채팅 화면을 이 경로에 연결합니다.
+`POST /api/chat`은 JSON 요청을 CLOVA A2A의 `SendMessage`로 전달합니다. 공통 타입은 [chat-contract.ts](lib/chat-contract.ts), 요청·응답 예제는 [chat-fixtures.ts](lib/chat-fixtures.ts)에 있습니다.
 
 - 첫 메시지와 새 대화는 `message`만 보냅니다. 같은 대화를 이어갈 때는 응답의 `contextId`도 보냅니다.
 - `input_required` 응답의 `text`는 사용자에게 보여줄 질문입니다. 그 질문에 답할 때만 `contextId`와 `taskId`를 함께 보냅니다.

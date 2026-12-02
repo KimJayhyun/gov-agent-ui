@@ -89,16 +89,6 @@
   background: #a6cfff;
 }
 
-.mode {
-  padding: 0.24rem 0.5rem;
-  border-radius: 0.28rem;
-  background: #eaf1fb;
-  color: var(--accent-deep);
-  font-size: 0.8125rem;
-  font-weight: 650;
-  letter-spacing: normal;
-}
-
 .reset,
 .example,
 .submit {
