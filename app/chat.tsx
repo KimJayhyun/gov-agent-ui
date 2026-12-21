@@ -1,14 +1,11 @@
 "use client";
 
-import Image from "next/image";
-import {
-  Fragment,
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
-import type { FormEvent, KeyboardEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Sidebar } from "./chat/Sidebar";
+import { MessageList } from "./chat/MessageList";
+import { MessageInput } from "./chat/MessageInput";
+import { AgentSelector } from "./chat/AgentSelector";
+import { Welcome } from "./chat/Welcome";
 import { historyError, loadHistory, mergeHistory, sendHistoryMessage } from "../lib/browser-chat-history";
 import type { AgentOption, Conversation, Entry } from "../lib/chat-history";
 import styles from "./chat.module.css";
@@ -168,101 +165,21 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
     sidebarToggle.current?.focus();
   }
 
-  function handleSidebarKey(event: KeyboardEvent<HTMLElement>) {
-    if (event.key === "Escape" && sidebarOpen) {
-      event.preventDefault();
-      closeSidebar();
-    }
-  }
-
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    void sendMessage(draft);
-  }
-
-  function handleInputKey(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
-      event.preventDefault();
-      event.currentTarget.form?.requestSubmit();
-    }
-  }
-
   return (
     <div className={styles.shell}>
-      <aside
-        className={styles.sidebar}
-        data-desktop-open={desktopSidebarOpen}
-        onKeyDown={handleSidebarKey}
-      >
-        <div className={styles.sidebarBar}>
-          <button
-            ref={sidebarToggle}
-            type="button"
-            className={styles.sidebarToggle}
-            aria-label="대화 목록"
-            aria-expanded={sidebarOpen}
-            aria-controls="chat-sidebar"
-            title={sidebarOpen ? "대화 목록 닫기" : "대화 목록 열기"}
-            onClick={() => setSidebarOpen(!sidebarOpen)}
-          >
-            <span className={styles.sidebarIcon} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className={styles.newChat}
-            aria-label="새 대화"
-            title="새 대화"
-            onClick={() => openConversation(null)}
-          >
-            <span className={styles.plus} aria-hidden="true" />
-            <span className={styles.newChatLabel}>새 대화</span>
-          </button>
-        </div>
-        <div
-          id="chat-sidebar"
-          className={styles.sidebarContent}
-          data-mobile-open={mobileSidebarOpen}
-          hidden={!sidebarOpen}
-        >
-          <h2 className={styles.sidebarTitle}>대화 목록</h2>
-          <nav className={styles.historyPanel} aria-label="저장된 대화">
-            {sidebarHistory.length > 0 ? (
-              <ul className={styles.historyList}>
-                {sidebarHistory.map(({ id, entries }) => {
-                  const title = entries[0].text.replace(/\s+/g, " ");
-                  return (
-                    <li key={id}>
-                      <button
-                        type="button"
-                        className={styles.historyItem}
-                        title={title}
-                        aria-current={id === activeId ? "true" : undefined}
-                        onClick={() => openConversation(id)}
-                      >
-                        {title}
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : (
-              <p className={styles.emptyHistory}>
-                {historyStatus === "ready"
-                  ? "저장된 대화가 없습니다."
-                  : "대화 목록을 불러오는 중입니다."}
-              </p>
-            )}
-          </nav>
-        </div>
-      </aside>
-
-      {compact && sidebarOpen && (
-        <div
-          className={styles.sidebarBackdrop}
-          aria-hidden="true"
-          onClick={closeSidebar}
-        />
-      )}
+      <Sidebar
+        sidebarHistory={sidebarHistory}
+        activeId={activeId}
+        historyReady={historyStatus === "ready"}
+        desktopSidebarOpen={desktopSidebarOpen}
+        mobileSidebarOpen={mobileSidebarOpen}
+        sidebarOpen={sidebarOpen}
+        compact={compact}
+        sidebarToggle={sidebarToggle}
+        onToggle={() => setSidebarOpen(!sidebarOpen)}
+        onClose={closeSidebar}
+        openConversation={openConversation}
+      />
 
       <main
         className={styles.main}
@@ -281,59 +198,16 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
           </a>
         </div>
         {entries && (
-          <div className={styles.conversation}>
-            <div
-              className={styles.transcript}
-              role="log"
-              aria-label="대화 내용"
-            >
-              {entries.map(({ id, kind, text }) => (
-                <article key={id} className={styles.entry} data-kind={kind}>
-                  {kind !== "user" && (
-                    <span
-                      className={
-                        kind === "error" ? styles.errorMark : styles.brandMark
-                      }
-                      aria-hidden="true"
-                    >
-                      {kind === "error" ? "!" : null}
-                    </span>
-                  )}
-                  <div className={styles.entryLabel}>
-                    {kind === "user"
-                      ? "나"
-                      : kind === "error"
-                        ? "오류"
-                        : (agentLabel ?? appName)}
-                  </div>
-                  <div className={styles.bubble}>{text}</div>
-                </article>
-              ))}
-              {sending && (
-                <div className={styles.pending}>
-                  <span className={styles.pendingDot} aria-hidden="true" />
-                  답변을 기다리는 중…
-                </div>
-              )}
-              <div ref={conversationEnd} />
-            </div>
-          </div>
+          <MessageList
+            entries={entries}
+            agentLabel={agentLabel ?? appName}
+            sending={sending}
+            conversationEnd={conversationEnd}
+          />
         )}
 
         <div className={styles.composerArea}>
-          {!entries && (
-            <header className={styles.welcome}>
-              <Image
-                className={styles.welcomeLogo}
-                src={logoPath}
-                alt=""
-                width={152}
-                height={152}
-                unoptimized
-              />
-              <h1>{appName}</h1>
-            </header>
-          )}
+          {!entries && <Welcome appName={appName} logoPath={logoPath} />}
           {historyStatus === "error" && (
             <p role="alert" className={styles.historyNotice}>
               대화 목록을 불러오지 못했습니다.{" "}
@@ -365,69 +239,23 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
               사용 가능한 에이전트가 없습니다.
             </p>
           )}
-          <form className={styles.composer} onSubmit={handleSubmit}>
-            <label htmlFor="chat-input" className={styles.visuallyHidden}>
-              메시지
-            </label>
-            <textarea
-              id="chat-input"
-              ref={input}
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              onKeyDown={handleInputKey}
-              placeholder={
-                activeConversation?.context?.pendingTaskId
-                  ? "추가 질문에 답해 주세요"
-                  : "질문을 입력하세요"
-              }
-              enterKeyHint="send"
-              aria-describedby="chat-keyboard-hint"
-              rows={2}
+          <MessageInput
+            input={input}
+            draft={draft}
+            sending={sending}
+            canSend={historyStatus === "ready" && Boolean(activeAgent)}
+            hasPendingTask={Boolean(activeConversation?.context?.pendingTaskId)}
+            onChange={setDraft}
+            onSend={sendMessage}
+          >
+            <AgentSelector
+              agents={agents}
+              agentId={agentId}
+              agentLabel={agentLabel}
+              agentLocked={agentLocked}
+              onSelect={setPreferredAgentId}
             />
-            <div className={styles.composerActions}>
-              {agentLocked && agentLabel ? (
-                <span className={styles.conversationAgent} title={agentLabel}>
-                  {agentLabel}
-                </span>
-              ) : (
-                agents.length > 0 && (
-                  <div className={styles.agentPicker}>
-                    <select
-                      className={styles.agentSelect}
-                      aria-label="에이전트 선택"
-                      value={agentId ?? ""}
-                      onChange={(event) =>
-                        setPreferredAgentId(event.target.value)
-                      }
-                    >
-                      {agents.map(({ id, label, separateAfter }, index) => (
-                        <Fragment key={id}>
-                          <option value={id}>{label}</option>
-                          {separateAfter && index < agents.length - 1 && <hr />}
-                        </Fragment>
-                      ))}
-                    </select>
-                  </div>
-                )
-              )}
-              <button
-                type="submit"
-                className={styles.submit}
-                aria-label={sending ? "전송 중" : "보내기"}
-                disabled={
-                  historyStatus !== "ready" ||
-                  !activeAgent ||
-                  sending ||
-                  !draft.trim()
-                }
-              >
-                <span className={styles.sendIcon} aria-hidden="true" />
-              </button>
-            </div>
-          </form>
-          <p id="chat-keyboard-hint" className={styles.visuallyHidden}>
-            Enter로 전송하고 Shift + Enter로 줄을 바꿀 수 있습니다.
-          </p>
+          </MessageInput>
         </div>
       </main>
     </div>
