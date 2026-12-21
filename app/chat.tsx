@@ -1,7 +1,13 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  Fragment,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import type { FormEvent, KeyboardEvent } from "react";
 import { historyError, loadHistory, mergeHistory, sendHistoryMessage } from "../lib/browser-chat-history";
 import type { AgentOption, Conversation, Entry } from "../lib/chat-history";
@@ -29,6 +35,7 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
   const [history, setHistory] = useState<Conversation[]>([]);
   const [agents, setAgents] = useState<AgentOption[]>([]);
   const [defaultAgentId, setDefaultAgentId] = useState<string>();
+  const [legacyAgentId, setLegacyAgentId] = useState<string>();
   const [preferredAgentId, setPreferredAgentId] = useState<string>();
   const [historyStatus, setHistoryStatus] = useState<"loading" | "ready" | "error">("loading");
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -42,9 +49,11 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
   const activeConversation = history.find(({ id }) => id === activeId);
   const pending = pendingConversations.find(({ id }) => id === activeId);
   const agentLocked = Boolean(activeConversation || pending);
-  const preferredAgent = agents.find(({ id }) => id === preferredAgentId) ?? agents[0];
+  const preferredAgent =
+    agents.find(({ id }) => id === (preferredAgentId ?? defaultAgentId)) ??
+    agents[0];
   const agentId = activeConversation?.agentId ?? pending?.agentId ??
-    (agentLocked ? defaultAgentId : preferredAgent?.id);
+    (agentLocked ? legacyAgentId : preferredAgent?.id);
   const activeAgent = agents.find(({ id }) => id === agentId);
   const agentLabel = activeAgent?.label ?? agentId;
   const pendingEntry = pending?.entries[0];
@@ -70,11 +79,12 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
 
     async function refreshHistory() {
       try {
-        const { conversations, agents, defaultAgentId } = await loadHistory(controller.signal);
+        const { conversations, agents, defaultAgentId, legacyAgentId } = await loadHistory(controller.signal);
         if (controller.signal.aborted) return;
         setHistory((current) => mergeHistory(current, conversations));
         setAgents(agents);
         setDefaultAgentId(defaultAgentId);
+        setLegacyAgentId(legacyAgentId);
         setHistoryStatus("ready");
       } catch {
         if (!controller.signal.aborted) {
@@ -140,6 +150,7 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
   }
 
   function openConversation(id: string | null) {
+    if (id === null) setPreferredAgentId(undefined);
     if (selectedId.current !== id || id === null) {
       selectedId.current = id;
       setActiveId(id);
@@ -235,14 +246,22 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
                 })}
               </ul>
             ) : (
-              <p className={styles.emptyHistory}>{historyStatus === "ready" ? "저장된 대화가 없습니다." : "대화 목록을 불러오는 중입니다."}</p>
+              <p className={styles.emptyHistory}>
+                {historyStatus === "ready"
+                  ? "저장된 대화가 없습니다."
+                  : "대화 목록을 불러오는 중입니다."}
+              </p>
             )}
           </nav>
         </div>
       </aside>
 
       {compact && sidebarOpen && (
-        <div className={styles.sidebarBackdrop} aria-hidden="true" onClick={closeSidebar} />
+        <div
+          className={styles.sidebarBackdrop}
+          aria-hidden="true"
+          onClick={closeSidebar}
+        />
       )}
 
       <main
@@ -263,16 +282,29 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
         </div>
         {entries && (
           <div className={styles.conversation}>
-            <div className={styles.transcript} role="log" aria-label="대화 내용">
+            <div
+              className={styles.transcript}
+              role="log"
+              aria-label="대화 내용"
+            >
               {entries.map(({ id, kind, text }) => (
                 <article key={id} className={styles.entry} data-kind={kind}>
                   {kind !== "user" && (
-                    <span className={kind === "error" ? styles.errorMark : styles.brandMark} aria-hidden="true">
+                    <span
+                      className={
+                        kind === "error" ? styles.errorMark : styles.brandMark
+                      }
+                      aria-hidden="true"
+                    >
                       {kind === "error" ? "!" : null}
                     </span>
                   )}
                   <div className={styles.entryLabel}>
-                    {kind === "user" ? "나" : kind === "error" ? "오류" : agentLabel ?? appName}
+                    {kind === "user"
+                      ? "나"
+                      : kind === "error"
+                        ? "오류"
+                        : (agentLabel ?? appName)}
                   </div>
                   <div className={styles.bubble}>{text}</div>
                 </article>
@@ -291,61 +323,103 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
         <div className={styles.composerArea}>
           {!entries && (
             <header className={styles.welcome}>
-              <Image className={styles.welcomeLogo} src={logoPath} alt="" width={152} height={152} unoptimized />
+              <Image
+                className={styles.welcomeLogo}
+                src={logoPath}
+                alt=""
+                width={152}
+                height={152}
+                unoptimized
+              />
               <h1>{appName}</h1>
             </header>
           )}
           {historyStatus === "error" && (
             <p role="alert" className={styles.historyNotice}>
               대화 목록을 불러오지 못했습니다.{" "}
-              <button type="button" onClick={() => {
-                setHistoryStatus("loading");
-                setLoadAttempt((attempt) => attempt + 1);
-              }}>다시 불러오기</button>
+              <button
+                type="button"
+                onClick={() => {
+                  setHistoryStatus("loading");
+                  setLoadAttempt((attempt) => attempt + 1);
+                }}
+              >
+                다시 불러오기
+              </button>
             </p>
           )}
           {failed && (
-            <p role="alert" className={styles.historyNotice}>{pending.error}{" "}
-              <button type="button" disabled={!activeAgent} onClick={() => void sendMessage(pending.entries[0].text)}>
+            <p role="alert" className={styles.historyNotice}>
+              {pending.error}{" "}
+              <button
+                type="button"
+                disabled={!activeAgent}
+                onClick={() => void sendMessage(pending.entries[0].text)}
+              >
                 원문 다시 보내기
-              </button></p>
+              </button>
+            </p>
           )}
           {historyStatus === "ready" && !activeAgent && (
-            <p role="status" className={styles.historyNotice}>사용 가능한 에이전트가 없습니다.</p>
+            <p role="status" className={styles.historyNotice}>
+              사용 가능한 에이전트가 없습니다.
+            </p>
           )}
           <form className={styles.composer} onSubmit={handleSubmit}>
-            <label htmlFor="chat-input" className={styles.visuallyHidden}>메시지</label>
+            <label htmlFor="chat-input" className={styles.visuallyHidden}>
+              메시지
+            </label>
             <textarea
               id="chat-input"
               ref={input}
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
               onKeyDown={handleInputKey}
-              placeholder={activeConversation?.context?.pendingTaskId ? "추가 질문에 답해 주세요" : "질문을 입력하세요"}
+              placeholder={
+                activeConversation?.context?.pendingTaskId
+                  ? "추가 질문에 답해 주세요"
+                  : "질문을 입력하세요"
+              }
               enterKeyHint="send"
               aria-describedby="chat-keyboard-hint"
               rows={2}
             />
             <div className={styles.composerActions}>
               {agentLocked && agentLabel ? (
-                <span className={styles.conversationAgent} title={agentLabel}>{agentLabel}</span>
-              ) : agents.length > 0 && (
-                <div className={styles.agentPicker}>
-                  <select
-                    className={styles.agentSelect}
-                    aria-label="에이전트 선택"
-                    value={agentId ?? ""}
-                    onChange={(event) => setPreferredAgentId(event.target.value)}
-                  >
-                    {agents.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
-                  </select>
-                </div>
+                <span className={styles.conversationAgent} title={agentLabel}>
+                  {agentLabel}
+                </span>
+              ) : (
+                agents.length > 0 && (
+                  <div className={styles.agentPicker}>
+                    <select
+                      className={styles.agentSelect}
+                      aria-label="에이전트 선택"
+                      value={agentId ?? ""}
+                      onChange={(event) =>
+                        setPreferredAgentId(event.target.value)
+                      }
+                    >
+                      {agents.map(({ id, label, separateAfter }, index) => (
+                        <Fragment key={id}>
+                          <option value={id}>{label}</option>
+                          {separateAfter && index < agents.length - 1 && <hr />}
+                        </Fragment>
+                      ))}
+                    </select>
+                  </div>
+                )
               )}
               <button
                 type="submit"
                 className={styles.submit}
                 aria-label={sending ? "전송 중" : "보내기"}
-                disabled={historyStatus !== "ready" || !activeAgent || sending || !draft.trim()}
+                disabled={
+                  historyStatus !== "ready" ||
+                  !activeAgent ||
+                  sending ||
+                  !draft.trim()
+                }
               >
                 <span className={styles.sendIcon} aria-hidden="true" />
               </button>

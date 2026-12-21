@@ -50,9 +50,13 @@ function asHistory(value: unknown): Conversation[] {
 
 export async function loadHistory(signal: AbortSignal) {
   const response = await requestHistory(signal);
-  const { agents, defaultAgentId } = response;
+  const { agents, defaultAgentId, legacyAgentId } = response;
   if (!Array.isArray(agents) || !agents.every(isAgentOption)) throw new Error(historyError);
-  const catalog = { agents, defaultAgentId: typeof defaultAgentId === "string" ? defaultAgentId : undefined };
+  const catalog = {
+    agents,
+    defaultAgentId: typeof defaultAgentId === "string" ? defaultAgentId : undefined,
+    legacyAgentId: typeof legacyAgentId === "string" ? legacyAgentId : undefined,
+  };
   const list = asHistory(response.conversations);
   const legacy = response.allowLegacyImport === true ? readLegacyHistory() : [];
   if (legacy.length === 0) return { conversations: list, ...catalog };

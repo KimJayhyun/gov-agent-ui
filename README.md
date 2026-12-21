@@ -30,11 +30,28 @@ npm ci --offline --cache ./package/npm-cache --no-audit --no-fund
 
 채팅 화면은 Next.js의 `/api/conversations`를 호출합니다. 통합 실행은 별도 DB `data/chat-local.sqlite3`를 사용하며 기존 브라우저 기록을 가져오지 않습니다. 통합 실행은 모의 서버 연결 설정을 전달하므로 `.env.local`을 만들 필요가 없습니다. 선택 메뉴에 **일반 안내**와 **문서 안내**가 나타납니다. 채팅창에 `/ask`를 보내면 되묻기를, `/fail`을 보내면 작업 실패를 확인할 수 있습니다.
 
+## agent-work ReAct 질문과 검색
+
+`agent-work`의 기본 ReAct 서버를 실행합니다. 로컬 구성은 해당 저장소의 `LOCAL.md`를 따릅니다. UI의 `.env.local`에 다음 값을 넣고 UI를 시작하면 새 대화에서 **CLABI Agent**가 기본으로 선택됩니다.
+
+```dotenv
+REACT_AGENT_ENABLED=true
+REACT_AGENT_URL=http://127.0.0.1:8180/
+REACT_AGENT_TENANT=local
+REACT_AGENT_MODEL_ID=2
+```
+
+모델 2는 로컬 Gemma 설정입니다. 모델 ID를 생략하면 agent-work 기본 모델을 사용합니다. Next.js가 A2A `message/stream`을 호출하고 완료된 텍스트를 저장해 한 번에 표시합니다. UI는 문서 결과물과 추천 질문을 표시하지 않습니다. 서버의 문서 생성·편집 도구는 그대로 활성화되어 있습니다.
+
+- 법령 검색은 agent-work의 RAG42 컬렉션·검색 API와 재정렬 서비스가 필요합니다. 로컬 LM Studio만으로는 법령 자료를 조회할 수 없습니다.
+- 업무공간 검색은 `REACT_AGENT_INDEX`에 OpenSearch 인덱스 이름, `REACT_AGENT_ASMT_IDS`에 쉼표로 구분한 과제 ID를 모두 지정하면 추가됩니다. 현재 UI에는 사용자별 접근 제어가 없으므로 모든 UI 사용자가 열람해도 되는 자료만 지정하세요.
+- 일반 웹 검색과 드라이브 검색은 포함하지 않습니다. `REACT_AGENT_ENABLED`를 생략하거나 false로 지정하면 목록에서 숨겨집니다.
+
 ## 내부망 에이전트 연결
 
 `.env.example`을 참고해 `.env.local`에 내부망 에이전트의 `CLOVA_API_BASE_URL`, `CLOVA_API_KEY`, `CLOVA_AGENT_SLUG`를 설정하고 `./start-ui.sh`를 실행합니다.
 
-Next.js 서버는 [에이전트 목록 조회 API](https://alpha-docs.clovastudio-gov.com/api-reference/list_agents)에서 배포된 에이전트의 `name`과 `agent_slug`를 가져옵니다. 목록은 최대 30초 동안 캐시됩니다. `CLOVA_AGENT_SLUG`가 조회 결과에 있으면 새 대화에서 기본 선택으로 표시됩니다. 첫 메시지를 보내면 선택한 에이전트를 대화에 저장합니다. 이전 기록에 에이전트가 지정되지 않은 경우에는 설정된 기본 에이전트를 사용합니다.
+Next.js 서버는 [에이전트 목록 조회 API](https://alpha-docs.clovastudio-gov.com/api-reference/list_agents)에서 배포된 에이전트의 `name`과 `agent_slug`를 가져옵니다. 목록은 최대 30초 동안 캐시됩니다. CLABI Agent가 비활성화되어 있으면 `CLOVA_AGENT_SLUG`에 지정한 에이전트를 우선 선택합니다. 첫 메시지를 보내면 선택한 에이전트를 대화에 저장합니다. 에이전트 정보가 없는 이전 기록에는 기존 CLOVA 기본 에이전트를 사용합니다.
 
 목록 API 요청이 실패하면 설정 파일의 기본 에이전트와 `CLOVA_AGENTS`가 예비 목록으로 사용됩니다.
 

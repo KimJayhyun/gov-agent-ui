@@ -17,12 +17,13 @@ export type Conversation = {
   context?: ChatContext;
 };
 
-export type AgentOption = { id: string; label: string };
+export type AgentOption = { id: string; label: string; separateAfter?: boolean };
 
 export function isAgentOption(value: unknown): value is AgentOption {
   if (!value || typeof value !== "object") return false;
-  const { id, label } = value as Partial<AgentOption>;
-  return typeof id === "string" && id.length > 0 && typeof label === "string" && label.length > 0;
+  const { id, label, separateAfter } = value as Partial<AgentOption>;
+  return typeof id === "string" && id.length > 0 && typeof label === "string" && label.length > 0 &&
+    (separateAfter === undefined || typeof separateAfter === "boolean");
 }
 
 export function isHistoryId(value: unknown): value is string {

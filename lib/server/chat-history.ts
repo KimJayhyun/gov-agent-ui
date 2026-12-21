@@ -164,7 +164,7 @@ export function beginTurn(owner: string, { id, turn, message, agentId, defaultAg
   turn: string;
   message: string;
   agentId: string;
-  defaultAgentId: string;
+  defaultAgentId: string | undefined;
   timeoutMs: number;
 }) {
   return transaction((db) => {
