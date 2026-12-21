@@ -1,6 +1,6 @@
 # CLOVA Studio Gov 에이전트 모의 서버
 
-Next.js 서버에서 CLOVA 에이전트 v2에 보낼 텍스트 채팅 요청을 로컬에서 테스트할 수 있습니다. uv로 Python 3.10 이상 환경을 관리하며, 서버는 표준 라이브러리만 사용합니다.
+Next.js 서버에서 CLOVA 에이전트 v2에 보낼 텍스트 채팅 요청을 로컬에서 테스트할 수 있습니다. Python 3.10 이상의 표준 라이브러리만 사용합니다.
 
 ## 실행
 
@@ -17,6 +17,8 @@ Next.js 서버에서 CLOVA 에이전트 v2에 보낼 텍스트 채팅 요청을 
 | `CLOVA_AGENT_SLUG` | `test-agent` |
 
 모의 서버의 포트, 키, 에이전트 ID는 실행 스크립트에 `--port`, `--api-key`, `--agent-slug`를 전달해 지정할 수 있습니다. 테스트에는 로컬 키를 사용합니다.
+
+목록 API는 `GET /api/v2/external/agents`입니다. `--additional-agent-slug test-documents`를 함께 지정하면 두 에이전트를 조회하고 각각 실행할 수 있습니다. 팀 API 키 역할을 하는 모의 키를 Bearer 헤더로 보냅니다.
 
 ## 호출 예시
 
@@ -58,5 +60,5 @@ curl -sSN http://127.0.0.1:8001/api/v1/external/agents/v2/test-agent/a2a \
 저장소 루트에서 실행합니다.
 
 ```bash
-uv run --directory test-agent python -m unittest discover
+python3 -m unittest discover -s test-agent
 ```

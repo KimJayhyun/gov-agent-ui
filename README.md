@@ -1,6 +1,24 @@
 # Gov Agent UI
 
-CLOVA Studio Gov 에이전트용 Next.js 앱입니다. 로컬 개발에는 Node.js 20.9 이상, npm, uv가 필요합니다.
+CLOVA Studio Gov 에이전트용 Next.js 앱입니다. UI 개발에는 SQLite 모듈이 내장된 Node.js 22.13 이상과 npm이 필요합니다. 로컬 모의 에이전트를 실행할 때는 Python 3.10 이상도 필요합니다.
+
+## 폐쇄망에서 개발
+
+인터넷에 연결된 환경의 저장소 루트에서 npm 의존성 캐시를 준비합니다.
+
+```bash
+node scripts/prepare-offline.mjs
+```
+
+`package/npm-cache/`에는 `package-lock.json`에 고정된 패키지와 플랫폼별 선택 의존성이 들어갑니다. `package/`는 Git에서 제외되므로 소스 및 잠금 파일과 함께 폴더 전체를 별도로 반입합니다. 대상 장비에는 Node.js와 npm을 미리 설치합니다. 모의 서버를 이용한 테스트에는 Python 표준 라이브러리를 사용합니다.
+
+내부망 에이전트에 연결할 때는 아래의 연결 설정을 적용하고 `./start-ui.sh`를 실행합니다. 모의 에이전트와 함께 테스트할 때는 `./start-local.sh`를 실행합니다. `node_modules`가 없으면 실행기가 번들 캐시로 오프라인 설치합니다. 의존성을 다시 설치하려면 아래 명령을 실행합니다.
+
+```bash
+npm ci --offline --cache ./package/npm-cache --no-audit --no-fund
+```
+
+잠금 파일을 변경했다면 인터넷이 되는 환경에서 캐시를 다시 준비합니다. 프로덕션 빌드는 `NEXT_TELEMETRY_DISABLED=1 npm run build`로 확인할 수 있습니다.
 
 ## 로컬에서 실행
 
@@ -10,9 +28,30 @@ CLOVA Studio Gov 에이전트용 Next.js 앱입니다. 로컬 개발에는 Node.
 
 `http://localhost:3000`을 엽니다. 다른 UI 포트가 필요하면 `./start-local.sh --port 3001`을 사용합니다. 스크립트가 모의 서버용 포트를 자동으로 선택하고, 필요한 경우 Next.js 의존성을 설치합니다. Ctrl+C로 두 서버를 함께 종료할 수 있습니다.
 
-채팅 화면은 Next.js의 `/api/chat`을 호출합니다. 통합 실행은 해당 프로세스에 모의 서버 연결 설정을 전달하므로 `.env.local`을 만들 필요가 없습니다. 채팅창에 `/ask`를 보내면 되묻기를, `/fail`을 보내면 작업 실패를 확인할 수 있습니다.
+채팅 화면은 Next.js의 `/api/conversations`를 호출합니다. 통합 실행은 별도 DB `data/chat-local.sqlite3`를 사용하며 기존 브라우저 기록을 가져오지 않습니다. 통합 실행은 모의 서버 연결 설정을 전달하므로 `.env.local`을 만들 필요가 없습니다. 선택 메뉴에 **일반 안내**와 **문서 안내**가 나타납니다. 채팅창에 `/ask`를 보내면 되묻기를, `/fail`을 보내면 작업 실패를 확인할 수 있습니다.
 
-개별 실행은 `./start-test-agent.sh`와 `./start-ui.sh`를 사용합니다. UI 서버를 개별 실행할 때는 `.env.example`을 참고해 `.env.local`에 연결할 에이전트 설정을 지정합니다.
+## 내부망 에이전트 연결
+
+`.env.example`을 참고해 `.env.local`에 내부망 에이전트의 `CLOVA_API_BASE_URL`, `CLOVA_API_KEY`, `CLOVA_AGENT_SLUG`를 설정하고 `./start-ui.sh`를 실행합니다.
+
+Next.js 서버는 [에이전트 목록 조회 API](https://alpha-docs.clovastudio-gov.com/api-reference/list_agents)에서 배포된 에이전트의 `name`과 `agent_slug`를 가져옵니다. 목록은 최대 30초 동안 캐시됩니다. `CLOVA_AGENT_SLUG`가 조회 결과에 있으면 새 대화에서 기본 선택으로 표시됩니다. 첫 메시지를 보내면 선택한 에이전트를 대화에 저장합니다. 이전 기록에 에이전트가 지정되지 않은 경우에는 설정된 기본 에이전트를 사용합니다.
+
+목록 API 요청이 실패하면 설정 파일의 기본 에이전트와 `CLOVA_AGENTS`가 예비 목록으로 사용됩니다.
+
+```dotenv
+CLOVA_AGENT_SLUG=general
+CLOVA_AGENTS='[{"slug":"general","label":"일반 안내"},{"slug":"documents","label":"문서 안내"}]'
+```
+
+대화 목록과 메시지는 Next.js 서버의 SQLite 파일 `data/chat.sqlite3`에 저장됩니다. `CHAT_DB_PATH`로 경로를 바꿀 수 있으며, 배포 시 쓰기 가능한 영구 저장소를 지정합니다. 기존 브라우저 저장 기록은 같은 주소에 다시 접속하면 SQLite로 가져옵니다.
+
+현재 로그인 기능이 없어 기록은 브라우저 쿠키로 구분합니다. 같은 브라우저에서 새로고침하거나 UI 서버를 재시작한 뒤에도 기록이 남습니다. 쿠키를 지우거나 다른 브라우저로 접속하면 새 대화 목록으로 시작합니다. 에이전트 세션의 유효 기간은 내부망 에이전트가 관리합니다.
+
+모의 에이전트만 개별 실행할 때는 `./start-test-agent.sh`를 사용합니다.
+
+## 화면 이름과 로고 바꾸기
+
+`.env.local`의 `APP_NAME`은 첫 화면 제목과 브라우저 탭 이름에 사용됩니다. 로고는 `public/`에 넣고, `APP_LOGO_PATH`에 `/`로 시작하는 경로를 지정합니다. 예를 들어 `public/logo.png`는 `/logo.png`입니다. 기본 로고는 [홍성군 공식 누리집의 심벌마크](https://www.hongseong.go.kr/kor/sub04_010701.do)입니다. 설정을 바꾼 뒤 UI 서버를 재시작하면 적용됩니다.
 
 ## 서버 API 직접 호출
 
@@ -52,4 +91,5 @@ Next.js 서버는 CLOVA 요청을 최대 570초 기다립니다. 배포 환경�
 npm run lint
 npm run typecheck
 npm run build
+python3 -m unittest discover -s test-agent
 ```

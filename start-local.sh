@@ -28,9 +28,12 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+export CHAT_DB_PATH=data/chat-local.sqlite3
+export DISABLE_LEGACY_IMPORT=1
 export CLOVA_API_KEY=test-key
 export CLOVA_AGENT_SLUG=test-agent
-"$project_root/start-test-agent.sh" --port 0 >"$mock_output" &
+export CLOVA_AGENTS='[]'
+"$project_root/start-test-agent.sh" --port 0 --additional-agent-slug test-documents >"$mock_output" &
 mock_pid=$!
 
 while ! read -r mock_line <"$mock_output"; do

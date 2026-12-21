@@ -9,11 +9,12 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Lock
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 from uuid import uuid4
 
 MAX_BODY = 8 * 1024 * 1024
 PREFIX = "/api/v1/external/agents/v2/"
+LIST_PATH = "/api/v2/external/agents"
 SEND_METHODS = {"SendMessage", "SendStreamingMessage"}
 TASK_METHODS = {"GetTask", "ListTasks", "CancelTask"}
 INPUT_REQUIRED = "TASK_STATE_INPUT_REQUIRED"
@@ -64,7 +65,19 @@ def rpc_error(request_id, error):
 
 
 class MockAgent:
-    def __init__(self):
+    def __init__(self, slug, name, description, mode):
+        timestamp = datetime.now(timezone.utc).isoformat()
+        self.info = {
+            "agent_slug": slug,
+            "name": name,
+            "description": description,
+            "mode": mode,
+            "is_deployed": True,
+            "tags": [],
+            "example_prompts": [],
+            "created_dt": timestamp,
+            "updated_dt": timestamp,
+        }
         self.contexts = {}
         self.tasks = {}
         self.lock = Lock()
@@ -189,12 +202,17 @@ def parse_number(value):
 
 
 class MockServer(ThreadingHTTPServer):
-    def __init__(self, address, api_key, agent_slug, stream_delay=0.12):
+    def __init__(self, address, api_key, agent_slug, stream_delay=0.12, additional_agent_slug=None):
         super().__init__(address, Handler)
         self.api_key = api_key.encode()
-        self.agent_slug = agent_slug
         self.stream_delay = stream_delay
-        self.agent = MockAgent()
+        self.agents = {
+            agent_slug: MockAgent(agent_slug, "일반 안내", "민원과 공공 서비스 안내용 모의 에이전트", "workflow"),
+        }
+        if additional_agent_slug:
+            self.agents[additional_agent_slug] = MockAgent(
+                additional_agent_slug, "문서 안내", "문서 관련 질문용 모의 에이전트", "harness"
+            )
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -211,6 +229,41 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", "0")
         self.end_headers()
 
+    def check_api_key(self):
+        scheme, _, token = self.headers.get("Authorization", "").partition(" ")
+        if scheme.lower() == "bearer" and secrets.compare_digest(token.encode(), self.server.api_key):
+            return True
+        self.send_json(401, {"error": {"message": "Invalid API key", "type": "invalid_api_key"}})
+        return False
+
+    def do_GET(self):
+        url = urlsplit(self.path)
+        if url.path != LIST_PATH:
+            self.send_empty(404)
+            return
+        if not self.check_api_key():
+            return
+
+        query = parse_qs(url.query, keep_blank_values=True)
+        mode = query.get("mode", [None])[0]
+        search = query.get("search", [""])[0].casefold()
+        try:
+            skip = max(0, int(query.get("skip", ["0"])[0]))
+            limit = int(query.get("limit", ["100"])[0])
+        except ValueError:
+            self.send_json(422, {"error": "invalid_params"})
+            return
+        if mode not in (None, "workflow", "harness"):
+            self.send_json(422, {"error": "invalid_params"})
+            return
+        limit = min(limit, 1000) if limit > 0 else 100
+        agents = [
+            agent.info for agent in self.server.agents.values()
+            if search in agent.info["name"].casefold() and (mode is None or mode == agent.info["mode"])
+        ]
+        agents.sort(key=lambda item: item["updated_dt"], reverse=True)
+        self.send_json(200, {"agents": agents[skip:skip + limit], "total": len(agents)})
+
     def do_POST(self):
         path = urlsplit(self.path).path
         if not path.startswith(PREFIX) or not path.endswith("/a2a"):
@@ -220,9 +273,7 @@ class Handler(BaseHTTPRequestHandler):
         if not slug or "/" in slug:
             self.send_empty(404)
             return
-        scheme, _, token = self.headers.get("Authorization", "").partition(" ")
-        if scheme.lower() != "bearer" or not secrets.compare_digest(token.encode(), self.server.api_key):
-            self.send_json(401, {"error": {"message": "Invalid API key", "type": "invalid_api_key"}})
+        if not self.check_api_key():
             return
         size = parse_number(self.headers.get("Content-Length"))
         if size > MAX_BODY:
@@ -251,21 +302,21 @@ class Handler(BaseHTTPRequestHandler):
         method = request["method"]
         params = request["params"]
         try:
-            if slug != self.server.agent_slug:
+            agent = self.server.agents.get(slug)
+            if agent is None:
                 raise not_found("agent")
             if method in TASK_METHODS:
                 self.send_json(200, rpc_response(
-                    request_id, result=self.server.agent.task_method(method, params)
+                    request_id, result=agent.task_method(method, params)
                 ))
             elif method in SEND_METHODS:
-                self.send_message(request_id, method, params)
+                self.send_message(agent, request_id, method, params)
             else:
                 raise RpcError(-32601, "MethodNotFound: unsupported method")
         except RpcError as error:
             self.send_json(200, rpc_error(request_id, error))
 
-    def send_message(self, request_id, method, params):
-        agent = self.server.agent
+    def send_message(self, agent, request_id, method, params):
         streaming = method == "SendStreamingMessage"
         with agent.lock:
             initial, final, usage = agent.prepare_message(params)
@@ -274,14 +325,14 @@ class Handler(BaseHTTPRequestHandler):
             )
         if streaming:
             try:
-                self.send_stream(request_id, initial, final, usage)
+                self.send_stream(agent, request_id, initial, final, usage)
             except (BrokenPipeError, ConnectionResetError):
                 pass
             return
         task = {**final, "metadata": {"usage": usage}}
         self.send_json(200, rpc_response(request_id, result={"task": task}))
 
-    def send_stream(self, request_id, initial, final, usage):
+    def send_stream(self, agent, request_id, initial, final, usage):
         ids = {"taskId": final["id"], "contextId": final["contextId"]}
 
         def emit(event):
@@ -312,8 +363,8 @@ class Handler(BaseHTTPRequestHandler):
                 time.sleep(self.server.stream_delay)
                 update_artifact(answer, lastChunk=True)
         finally:
-            with self.server.agent.lock:
-                self.server.agent.tasks[final["id"]] = final
+            with agent.lock:
+                agent.tasks[final["id"]] = final
         update_status(final["status"], metadata={"usage": usage})
 
 
@@ -323,13 +374,20 @@ def main():
     parser.add_argument("--port", type=int, default=8001)
     parser.add_argument("--api-key", default=os.getenv("CLOVA_API_KEY", "test-key"))
     parser.add_argument("--agent-slug", default=os.getenv("CLOVA_AGENT_SLUG", "test-agent"))
+    parser.add_argument("--additional-agent-slug", help="add a second mock agent for discovery and selection")
     parser.add_argument("--stream-delay", type=float, default=0.12, help="seconds between answer chunks")
     args = parser.parse_args()
     if not args.api_key or not args.agent_slug or "/" in args.agent_slug:
         parser.error("provide a non-empty API key and a single-segment agent slug")
+    if args.additional_agent_slug is not None and (
+        not args.additional_agent_slug or "/" in args.additional_agent_slug or args.additional_agent_slug == args.agent_slug
+    ):
+        parser.error("provide a distinct single-segment additional agent slug")
     if not 0 <= args.stream_delay < float("inf"):
         parser.error("--stream-delay must be finite and non-negative")
-    with MockServer((args.host, args.port), args.api_key, args.agent_slug, args.stream_delay) as server:
+    with MockServer(
+        (args.host, args.port), args.api_key, args.agent_slug, args.stream_delay, args.additional_agent_slug
+    ) as server:
         print(f"Mock agent {args.agent_slug} listening on http://{args.host}:{server.server_port}", flush=True)
         try:
             server.serve_forever()

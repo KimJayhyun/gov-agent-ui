@@ -1,0 +1,50 @@
+export type Entry = {
+  id: string;
+  kind: "user" | "agent" | "error";
+  text: string;
+};
+
+export type ChatContext = {
+  contextId: string;
+  pendingTaskId?: string;
+};
+
+export type Conversation = {
+  id: string;
+  agentId?: string;
+  entries: [Entry, ...Entry[]];
+  updatedAt: number;
+  context?: ChatContext;
+};
+
+export type AgentOption = { id: string; label: string };
+
+export function isAgentOption(value: unknown): value is AgentOption {
+  if (!value || typeof value !== "object") return false;
+  const { id, label } = value as Partial<AgentOption>;
+  return typeof id === "string" && id.length > 0 && typeof label === "string" && label.length > 0;
+}
+
+export function isHistoryId(value: unknown): value is string {
+  return typeof value === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(value);
+}
+
+function isEntry(value: unknown): value is Entry {
+  if (!value || typeof value !== "object") return false;
+  const { id, kind, text } = value as Partial<Entry>;
+  return isHistoryId(id) && typeof text === "string" &&
+    (kind === "user" || kind === "agent" || kind === "error");
+}
+
+export function isConversation(value: unknown): value is Conversation {
+  if (!value || typeof value !== "object") return false;
+  const { id, agentId, entries, updatedAt, context } = value as Partial<Conversation>;
+  return isHistoryId(id) && typeof updatedAt === "number" &&
+    (agentId === undefined || (typeof agentId === "string" && agentId.length > 0)) &&
+    Number.isSafeInteger(updatedAt) && updatedAt >= 0 &&
+    Array.isArray(entries) && entries.length > 0 && entries.every(isEntry) &&
+    entries[0].kind === "user" &&
+    (context === undefined ||
+      (typeof context?.contextId === "string" &&
+        (context.pendingTaskId === undefined || typeof context.pendingTaskId === "string")));
+}

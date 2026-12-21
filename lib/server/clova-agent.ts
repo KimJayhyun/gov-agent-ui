@@ -2,9 +2,10 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 import type { ChatRequest, ChatResponse } from "../chat-contract";
+import type { AgentOption } from "../chat-history";
 
 // The CLOVA v2 guide gives its gateway 540 seconds and recommends a 570-second client timeout.
-const CLOVA_TIMEOUT_MS = 570_000;
+export const CLOVA_TIMEOUT_MS = 570_000;
 
 const upstreamError = {
   status: "error",
@@ -18,12 +19,37 @@ const timeoutError = {
   text: "에이전트 응답을 기다리는 시간이 초과되었습니다.",
 } satisfies ChatResponse;
 
-function getClovaConfig() {
+export function getDefaultClovaAgentId() {
+  const id = process.env.CLOVA_AGENT_SLUG?.trim();
+  return id && ![".", ".."].includes(id) ? id : undefined;
+}
+
+function getConfiguredClovaAgents(): AgentOption[] {
+  const defaultId = getDefaultClovaAgentId();
+  const agents = new Map<string, string>();
+  if (defaultId) agents.set(defaultId, "Gov Agent");
+  const configured = process.env.CLOVA_AGENTS?.trim();
+  if (configured) {
+    const value: unknown = JSON.parse(configured);
+    if (!Array.isArray(value)) throw new Error("CLOVA_AGENTS must be a JSON array.");
+    for (const item of value) {
+      const agent = readObject(item);
+      const slug = typeof agent?.slug === "string" ? agent.slug.trim() : "";
+      const label = typeof agent?.label === "string" ? agent.label.trim() : "";
+      if (!slug || [".", ".."].includes(slug) || !label) {
+        throw new Error("Each CLOVA_AGENTS item must define a valid slug and label.");
+      }
+      agents.set(slug, label);
+    }
+  }
+  return Array.from(agents, ([id, label]) => ({ id, label }));
+}
+
+function getClovaConfig(path: string) {
   const baseUrl = process.env.CLOVA_API_BASE_URL?.trim();
   const apiKey = process.env.CLOVA_API_KEY?.trim();
-  const agentSlug = process.env.CLOVA_AGENT_SLUG?.trim();
 
-  if (!baseUrl || !URL.canParse(baseUrl) || !apiKey || !agentSlug || [".", ".."].includes(agentSlug)) {
+  if (!baseUrl || !URL.canParse(baseUrl) || !apiKey) {
     return undefined;
   }
 
@@ -39,9 +65,71 @@ function getClovaConfig() {
   }
 
   const basePath = endpoint.pathname.replace(/\/+$/, "");
-  endpoint.pathname = `${basePath}/api/v1/external/agents/v2/${encodeURIComponent(agentSlug)}/a2a`;
+  endpoint.pathname = basePath + path;
 
   return { endpoint, apiKey };
+}
+
+const AGENT_LIST_TTL_MS = 30_000;
+let cachedAgents: { options: AgentOption[]; expiresAt: number } | undefined;
+let refreshingAgents: Promise<AgentOption[]> | undefined;
+
+async function discoverClovaAgents() {
+  const config = getClovaConfig("/api/v2/external/agents");
+  if (!config) return getConfiguredClovaAgents();
+
+  const { endpoint, apiKey } = config;
+  const signal = AbortSignal.timeout(5_000);
+  const options = new Map<string, AgentOption>();
+  endpoint.searchParams.set("limit", "1000");
+  let skip = 0;
+  while (true) {
+    endpoint.searchParams.set("skip", String(skip));
+    const response = await fetch(endpoint, {
+      headers: { Authorization: `Bearer ${apiKey}` },
+      cache: "no-store",
+      redirect: "error",
+      signal,
+    });
+    if (!response.ok) {
+      void response.body?.cancel().catch(() => undefined);
+      throw new Error(`Agent list request returned HTTP ${response.status}.`);
+    }
+    const page = readObject(await response.json());
+    if (!Array.isArray(page?.agents) || typeof page.total !== "number" || !Number.isSafeInteger(page.total)) {
+      throw new Error("Invalid agent list response.");
+    }
+    for (const item of page.agents) {
+      const agent = readObject(item);
+      const id = typeof agent?.agent_slug === "string" ? agent.agent_slug.trim() : "";
+      const label = typeof agent?.name === "string" ? agent.name.trim() : "";
+      if (id && ![".", ".."].includes(id) && label && agent?.is_deployed === true) {
+        options.set(id, { id, label });
+      }
+    }
+    skip += page.agents.length;
+    if (skip >= page.total || page.agents.length === 0) break;
+  }
+  const defaultAgentId = getDefaultClovaAgentId();
+  const defaultAgent = defaultAgentId ? options.get(defaultAgentId) : undefined;
+  if (!defaultAgent) return [...options.values()];
+  options.delete(defaultAgent.id);
+  return [defaultAgent, ...options.values()];
+}
+
+export function getClovaAgents(): Promise<AgentOption[]> {
+  if (cachedAgents && Date.now() < cachedAgents.expiresAt) return Promise.resolve(cachedAgents.options);
+  refreshingAgents ??= discoverClovaAgents()
+    .catch((error) => {
+      console.warn("Could not refresh CLOVA agent list", error);
+      return getConfiguredClovaAgents();
+    })
+    .then((options) => {
+      cachedAgents = { options, expiresAt: Date.now() + AGENT_LIST_TTL_MS };
+      return options;
+    })
+    .finally(() => { refreshingAgents = undefined; });
+  return refreshingAgents;
 }
 
 function readObject(value: unknown): Record<string, unknown> | undefined {
@@ -109,8 +197,11 @@ function readReply(value: unknown, requestId: string): ChatResponse {
 export async function sendClovaMessage(
   { message, contextId, taskId }: ChatRequest,
   requestSignal: AbortSignal,
+  agentSlug = getDefaultClovaAgentId(),
 ): Promise<ChatResponse> {
-  const config = getClovaConfig();
+  const config = agentSlug && ![".", ".."].includes(agentSlug)
+    ? getClovaConfig(`/api/v1/external/agents/v2/${encodeURIComponent(agentSlug)}/a2a`)
+    : undefined;
   if (!config) {
     return {
       status: "error",

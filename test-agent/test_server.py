@@ -5,7 +5,7 @@ from http.client import HTTPConnection
 from threading import Thread
 from uuid import uuid4
 
-from server import PREFIX, MockServer
+from server import LIST_PATH, PREFIX, MockServer
 
 PATH = f"{PREFIX}test-agent/a2a"
 
@@ -13,7 +13,9 @@ PATH = f"{PREFIX}test-agent/a2a"
 class AgentHttpTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.server = MockServer(("127.0.0.1", 0), "test-key", "test-agent", stream_delay=0)
+        cls.server = MockServer(
+            ("127.0.0.1", 0), "test-key", "test-agent", stream_delay=0, additional_agent_slug="test-documents"
+        )
         cls.thread = Thread(target=cls.server.serve_forever)
         cls.thread.start()
 
@@ -23,10 +25,10 @@ class AgentHttpTests(unittest.TestCase):
         cls.thread.join()
         cls.server.server_close()
 
-    def post(self, payload, key="test-key"):
+    def request(self, method, path, payload=None, key="test-key"):
         with closing(HTTPConnection("127.0.0.1", self.server.server_port, timeout=3)) as connection:
-            body = payload if isinstance(payload, bytes) else json.dumps(payload)
-            connection.request("POST", PATH, body, {
+            body = payload if payload is None or isinstance(payload, bytes) else json.dumps(payload)
+            connection.request(method, path, body, {
                 "Authorization": f"Bearer {key}",
                 "Content-Type": "application/json",
             })
@@ -34,7 +36,7 @@ class AgentHttpTests(unittest.TestCase):
             return response.status, response.getheader("Content-Type"), response.read()
 
     def rpc(self, method, params):
-        return self.post({"jsonrpc": "2.0", "id": 42, "method": method, "params": params})
+        return self.request("POST", PATH, {"jsonrpc": "2.0", "id": 42, "method": method, "params": params})
 
     def message(self, text, method="SendMessage", **ids):
         return self.rpc(method, {"message": {
@@ -43,6 +45,35 @@ class AgentHttpTests(unittest.TestCase):
             "parts": [{"text": text}],
             **ids,
         }})
+
+    def test_agent_catalog_and_context_isolation(self):
+        self.assertEqual(self.request("GET", LIST_PATH, key="wrong")[0], 401)
+        code, _, body = self.request("GET", LIST_PATH + "?limit=1")
+        self.assertEqual(code, 200)
+        first = json.loads(body)
+        self.assertEqual(first["total"], 2)
+        self.assertEqual(len(first["agents"]), 1)
+        _, _, body = self.request("GET", LIST_PATH + "?limit=1&skip=1")
+        second = json.loads(body)
+        self.assertEqual(
+            {row["agent_slug"] for row in first["agents"] + second["agents"]},
+            {"test-agent", "test-documents"},
+        )
+        _, _, body = self.request("GET", LIST_PATH + "?mode=harness")
+        self.assertEqual(json.loads(body)["agents"][0]["agent_slug"], "test-documents")
+
+        _, _, body = self.message("/ask")
+        context_id = json.loads(body)["result"]["task"]["contextId"]
+        path = f"{PREFIX}test-documents/a2a"
+        request = {
+            "jsonrpc": "2.0", "id": 42, "method": "SendMessage",
+            "params": {"message": {"messageId": str(uuid4()), "role": "user", "parts": [{"text": "서울"}]}},
+        }
+        _, _, body = self.request("POST", path, request)
+        self.assertEqual(json.loads(body)["result"]["task"]["status"]["state"], "TASK_STATE_COMPLETED")
+        request["params"]["message"]["contextId"] = context_id
+        _, _, body = self.request("POST", path, request)
+        self.assertEqual(json.loads(body)["error"]["code"], -32602)
 
     def test_resume_and_paginate(self):
         code, _, body = self.message("/ask")
@@ -97,10 +128,10 @@ class AgentHttpTests(unittest.TestCase):
             self.assertEqual(json.loads(body)["result"]["status"]["state"], "TASK_STATE_CANCELED")
 
     def test_error_response_formats(self):
-        self.assertEqual(self.post({}, key="wrong")[0], 401)
-        code, _, body = self.post(b"{")
+        self.assertEqual(self.request("POST", PATH, {}, key="wrong")[0], 401)
+        code, _, body = self.request("POST", PATH, b"{")
         self.assertEqual((code, body), (400, b""))
-        self.assertEqual(self.post({"jsonrpc": "1.0"})[0], 422)
+        self.assertEqual(self.request("POST", PATH, {"jsonrpc": "1.0"})[0], 422)
         code, content_type, body = self.rpc("SendStreamingMessage", {"message": {}})
         self.assertEqual((code, content_type), (200, "application/json"))
         self.assertEqual(json.loads(body)["error"]["code"], -32602)

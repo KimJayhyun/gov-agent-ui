@@ -1,4 +1,6 @@
 /node_modules/
+/package/
+/data/
 /.next/
 *.tsbuildinfo
 /next-env.d.ts
