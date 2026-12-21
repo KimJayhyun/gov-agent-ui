@@ -1,4 +1,4 @@
-import type { Ref } from "react";
+import { useEffect, useRef } from "react";
 import type { Entry } from "../../lib/chat-history";
 import styles from "../chat.module.css";
 
@@ -6,15 +6,23 @@ type MessageListProps = {
   entries: Entry[];
   agentLabel: string;
   sending: boolean;
-  conversationEnd: Ref<HTMLDivElement>;
+  activeId: string | null;
 };
 
 export function MessageList({
   entries,
   agentLabel,
   sending,
-  conversationEnd,
+  activeId,
 }: MessageListProps) {
+  const conversationEnd = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (entries.length > 0) {
+      conversationEnd.current?.scrollIntoView({ block: "end" });
+    }
+  }, [activeId, entries.length, sending]);
+
   return (
     <div className={styles.conversation}>
       <div className={styles.transcript} role="log" aria-label="대화 내용">

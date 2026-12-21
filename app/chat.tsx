@@ -60,14 +60,12 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
   const entries = pendingEntry && !failed && !savedEntries?.some(({ id }) => id === pendingEntry.id)
     ? [...(savedEntries ?? []), pendingEntry]
     : savedEntries;
-  const entryCount = entries?.length ?? 0;
   const sending = pending !== undefined && !failed;
   const sidebarHistory = [
     ...pendingConversations.filter(({ id }) => !history.some((conversation) => conversation.id === id)),
     ...history,
   ];
   const input = useRef<HTMLTextAreaElement>(null);
-  const conversationEnd = useRef<HTMLDivElement>(null);
   const sidebarToggle = useRef<HTMLButtonElement>(null);
   const requests = useRef(new Map<string, AbortController>());
 
@@ -97,12 +95,6 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
       window.removeEventListener("focus", refreshHistory);
     };
   }, [loadAttempt]);
-
-  useEffect(() => {
-    if (entryCount > 0) {
-      conversationEnd.current?.scrollIntoView({ block: "end" });
-    }
-  }, [activeId, entryCount, sending]);
 
   useEffect(() => {
     const pending = requests.current;
@@ -202,7 +194,7 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
             entries={entries}
             agentLabel={agentLabel ?? appName}
             sending={sending}
-            conversationEnd={conversationEnd}
+            activeId={activeId}
           />
         )}
 
