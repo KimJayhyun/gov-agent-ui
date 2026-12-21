@@ -170,7 +170,7 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
       <Sidebar
         sidebarHistory={sidebarHistory}
         activeId={activeId}
-        historyReady={historyStatus === "ready"}
+        historyStatus={historyStatus}
         desktopSidebarOpen={desktopSidebarOpen}
         mobileSidebarOpen={mobileSidebarOpen}
         sidebarOpen={sidebarOpen}

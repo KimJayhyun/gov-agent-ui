@@ -2,10 +2,16 @@ import type { KeyboardEvent, Ref } from "react";
 import type { Conversation } from "../../lib/chat-history";
 import styles from "../chat.module.css";
 
+const emptyHistoryMessages = {
+  loading: "대화 목록을 불러오는 중입니다.",
+  ready: "저장된 대화가 없습니다.",
+  error: "대화 목록을 불러오지 못했습니다.",
+};
+
 type SidebarProps = {
   sidebarHistory: Conversation[];
   activeId: string | null;
-  historyReady: boolean;
+  historyStatus: "loading" | "ready" | "error";
   desktopSidebarOpen: boolean;
   mobileSidebarOpen: boolean;
   sidebarOpen: boolean;
@@ -19,7 +25,7 @@ type SidebarProps = {
 export function Sidebar({
   sidebarHistory,
   activeId,
-  historyReady,
+  historyStatus,
   desktopSidebarOpen,
   mobileSidebarOpen,
   sidebarOpen,
@@ -96,9 +102,7 @@ export function Sidebar({
               </ul>
             ) : (
               <p className={styles.emptyHistory}>
-                {historyReady
-                  ? "저장된 대화가 없습니다."
-                  : "대화 목록을 불러오는 중입니다."}
+                {emptyHistoryMessages[historyStatus]}
               </p>
             )}
           </nav>
