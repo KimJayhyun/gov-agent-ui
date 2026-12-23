@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useSidebar } from "./chat/useSidebar";
 import { Sidebar } from "./chat/Sidebar";
 import { MessageList } from "./chat/MessageList";
 import { MessageInput } from "./chat/MessageInput";
@@ -9,22 +10,6 @@ import { Welcome } from "./chat/Welcome";
 import { historyError, loadHistory, mergeHistory, sendHistoryMessage } from "../lib/browser-chat-history";
 import type { AgentOption, Conversation, Entry } from "../lib/chat-history";
 import styles from "./chat.module.css";
-
-const compactLayout = "(max-width: 48rem)";
-
-function subscribeToLayout(listener: () => void) {
-  const query = window.matchMedia(compactLayout);
-  query.addEventListener("change", listener);
-  return () => query.removeEventListener("change", listener);
-}
-
-function isCompactLayout() {
-  return window.matchMedia(compactLayout).matches;
-}
-
-function getServerLayout() {
-  return false;
-}
 
 export function Chat({ appName, logoPath }: { appName: string; logoPath: string }) {
   const [editedDraft, setDraft] = useState<string>();
@@ -38,11 +23,7 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [pendingConversations, setPendingConversations] = useState<(Conversation & { error?: string })[]>([]);
   const selectedId = useRef<string | null>(null);
-  const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
-  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const compact = useSyncExternalStore(subscribeToLayout, isCompactLayout, getServerLayout);
-  const sidebarOpen = compact ? mobileSidebarOpen : desktopSidebarOpen;
-  const setSidebarOpen = compact ? setMobileSidebarOpen : setDesktopSidebarOpen;
+  const sidebar = useSidebar();
   const activeConversation = history.find(({ id }) => id === activeId);
   const pending = pendingConversations.find(({ id }) => id === activeId);
   const agentLocked = Boolean(activeConversation || pending);
@@ -66,7 +47,6 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
     ...history,
   ];
   const input = useRef<HTMLTextAreaElement>(null);
-  const sidebarToggle = useRef<HTMLButtonElement>(null);
   const requests = useRef(new Map<string, AbortController>());
 
   useEffect(() => {
@@ -145,16 +125,11 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
       setActiveId(id);
       setDraft(undefined);
     }
-    if (compact && sidebarOpen) {
-      closeSidebar();
+    if (sidebar.isOverlayOpen) {
+      sidebar.close();
     } else {
       input.current?.focus();
     }
-  }
-
-  function closeSidebar() {
-    setSidebarOpen(false);
-    sidebarToggle.current?.focus();
   }
 
   return (
@@ -163,13 +138,7 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
         sidebarHistory={sidebarHistory}
         activeId={activeId}
         historyStatus={historyStatus}
-        desktopSidebarOpen={desktopSidebarOpen}
-        mobileSidebarOpen={mobileSidebarOpen}
-        sidebarOpen={sidebarOpen}
-        compact={compact}
-        sidebarToggle={sidebarToggle}
-        onToggle={() => setSidebarOpen(!sidebarOpen)}
-        onClose={closeSidebar}
+        sidebar={sidebar}
         openConversation={openConversation}
       />
 
@@ -177,7 +146,7 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
         className={styles.main}
         data-empty={!entries}
         aria-label="에이전트 채팅"
-        inert={compact && sidebarOpen}
+        inert={sidebar.isOverlayOpen}
       >
         <div className={styles.chatNavigation}>
           <a

@@ -1,5 +1,6 @@
-import type { KeyboardEvent, Ref } from "react";
+import type { KeyboardEvent } from "react";
 import type { Conversation } from "../../lib/chat-history";
+import type { SidebarControls } from "./useSidebar";
 import styles from "../chat.module.css";
 
 const emptyHistoryMessages = {
@@ -12,13 +13,7 @@ type SidebarProps = {
   sidebarHistory: Conversation[];
   activeId: string | null;
   historyStatus: "loading" | "ready" | "error";
-  desktopSidebarOpen: boolean;
-  mobileSidebarOpen: boolean;
-  sidebarOpen: boolean;
-  compact: boolean;
-  sidebarToggle: Ref<HTMLButtonElement>;
-  onToggle: () => void;
-  onClose: () => void;
+  sidebar: SidebarControls;
   openConversation: (id: string | null) => void;
 };
 
@@ -26,19 +21,13 @@ export function Sidebar({
   sidebarHistory,
   activeId,
   historyStatus,
-  desktopSidebarOpen,
-  mobileSidebarOpen,
-  sidebarOpen,
-  compact,
-  sidebarToggle,
-  onToggle,
-  onClose,
+  sidebar: { desktopOpen, mobileOpen, isOpen, isOverlayOpen, toggleRef, toggle, close },
   openConversation,
 }: SidebarProps) {
   function handleSidebarKey(event: KeyboardEvent<HTMLElement>) {
-    if (event.key === "Escape" && sidebarOpen) {
+    if (event.key === "Escape" && isOpen) {
       event.preventDefault();
-      onClose();
+      close();
     }
   }
 
@@ -46,19 +35,19 @@ export function Sidebar({
     <>
       <aside
         className={styles.sidebar}
-        data-desktop-open={desktopSidebarOpen}
+        data-desktop-open={desktopOpen}
         onKeyDown={handleSidebarKey}
       >
         <div className={styles.sidebarBar}>
           <button
-            ref={sidebarToggle}
+            ref={toggleRef}
             type="button"
             className={styles.sidebarToggle}
             aria-label="대화 목록"
-            aria-expanded={sidebarOpen}
+            aria-expanded={isOpen}
             aria-controls="chat-sidebar"
-            title={sidebarOpen ? "대화 목록 닫기" : "대화 목록 열기"}
-            onClick={onToggle}
+            title={isOpen ? "대화 목록 닫기" : "대화 목록 열기"}
+            onClick={toggle}
           >
             <span className={styles.sidebarIcon} aria-hidden="true" />
           </button>
@@ -76,8 +65,8 @@ export function Sidebar({
         <div
           id="chat-sidebar"
           className={styles.sidebarContent}
-          data-mobile-open={mobileSidebarOpen}
-          hidden={!sidebarOpen}
+          data-mobile-open={mobileOpen}
+          hidden={!isOpen}
         >
           <h2 className={styles.sidebarTitle}>대화 목록</h2>
           <nav className={styles.historyPanel} aria-label="저장된 대화">
@@ -109,11 +98,11 @@ export function Sidebar({
         </div>
       </aside>
 
-      {compact && sidebarOpen && (
+      {isOverlayOpen && (
         <div
           className={styles.sidebarBackdrop}
           aria-hidden="true"
-          onClick={onClose}
+          onClick={close}
         />
       )}
     </>
