@@ -655,3 +655,79 @@
     transition: none;
   }
 }
+
+.entry[data-kind="agent"] .bubble {
+  min-width: 0;
+  white-space: normal;
+  overflow-x: auto;
+}
+
+.bubble > * {
+  margin-block: 0.75em;
+}
+
+.bubble > :first-child {
+  margin-top: 0;
+}
+
+.bubble > :last-child {
+  margin-bottom: 0;
+}
+
+.bubble :is(h1, h2, h3, h4, h5, h6) {
+  font-size: 1.1em;
+  line-height: 1.4;
+}
+
+.bubble h1 {
+  font-size: 1.35em;
+}
+
+.bubble h2 {
+  font-size: 1.2em;
+}
+
+.bubble :is(ol, ul) {
+  padding-inline-start: 1.5em;
+}
+
+.bubble a {
+  color: var(--accent);
+}
+
+.bubble blockquote {
+  margin-inline: 0;
+  padding-left: 0.85em;
+  border-left: 3px solid var(--line);
+  color: var(--secondary);
+}
+
+.bubble pre,
+.bubble :not(pre) > code {
+  padding: 0.12em 0.35em;
+  border-radius: 0.3rem;
+  background: var(--sidebar);
+}
+
+.bubble pre,
+.bubble :global(.katex-display) {
+  overflow-x: auto;
+  padding: 0.75em;
+}
+
+.bubble :global(.katex) {
+  box-sizing: content-box;
+}
+
+.bubble table {
+  border-collapse: collapse;
+}
+
+.bubble :is(th, td) {
+  padding: 0.35em 0.65em;
+  border: 1px solid var(--line);
+}
+
+.bubble th {
+  background: var(--sidebar);
+}
