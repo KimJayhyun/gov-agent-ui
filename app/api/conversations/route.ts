@@ -91,6 +91,36 @@ export async function POST(request: NextRequest) {
     const chatRequest = context?.pendingTaskId
       ? { message, contextId: context.contextId, taskId: context.pendingTaskId }
       : { message, contextId: context?.contextId };
+    if (agent.id === reactId && request.headers.get("accept") === "application/x-ndjson") {
+      const encoder = new TextEncoder();
+      const abort = new AbortController();
+      const signal = AbortSignal.any([request.signal, abort.signal]);
+      const body = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          function write(event: unknown) {
+            if (!signal.aborted) controller.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
+          }
+          try {
+            const reply = await sendReactMessage(chatRequest, signal, CLOVA_TIMEOUT_MS,
+              (delta) => write({ delta }));
+            const conversation = finishTurn(owner, conversationId, turnId, expiresAt, reply);
+            write(conversation ? { conversation } : { error: storageError });
+          } catch (error) {
+            console.error("Could not finish streamed conversation", error);
+            write({ error: storageError });
+          } finally {
+            if (!abort.signal.aborted) controller.close();
+          }
+        },
+        cancel() { abort.abort(); },
+      });
+      return new Response(body, { headers: {
+        "Content-Type": "application/x-ndjson; charset=utf-8",
+        "Cache-Control": "private, no-store, no-transform",
+        "X-Accel-Buffering": "no",
+      } });
+    }
+
     const reply = agent.id === reactId
       ? await sendReactMessage(chatRequest, request.signal, CLOVA_TIMEOUT_MS)
       : await sendClovaMessage(chatRequest, request.signal, agent.id);

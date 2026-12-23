@@ -32,7 +32,7 @@ function metadata() {
 }
 
 export async function sendReactMessage(
-  request: ChatRequest, signal: AbortSignal, timeoutMs: number,
+  request: ChatRequest, signal: AbortSignal, timeoutMs: number, onDelta?: (text: string) => void,
 ): Promise<ChatResponse> {
   const timeout = AbortSignal.timeout(timeoutMs);
   const id = randomUUID();
@@ -69,7 +69,10 @@ export async function sendReactMessage(
         if (metadata?.progress?.label?.includes("조회에 실패")) searchFailed = true;
         if (status.message?.role === "agent") {
           for (const part of status.message.parts) {
-            if (part.kind === "text" && typeof part.text === "string") text += part.text;
+            if (part.kind === "text" && typeof part.text === "string" && part.text && !searchFailed) {
+              text += part.text;
+              onDelta?.(part.text);
+            }
           }
         }
         if (status.state === "completed" && typeof contextId === "string" && contextId &&

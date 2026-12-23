@@ -21,7 +21,7 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
   const [preferredAgentId, setPreferredAgentId] = useState<string>();
   const [historyStatus, setHistoryStatus] = useState<"loading" | "ready" | "error">("loading");
   const [loadAttempt, setLoadAttempt] = useState(0);
-  const [pendingConversations, setPendingConversations] = useState<(Conversation & { error?: string })[]>([]);
+  const [pendingConversations, setPendingConversations] = useState<(Conversation & { error?: string; partial?: string })[]>([]);
   const selectedId = useRef<string | null>(null);
   const sidebar = useSidebar();
   const activeConversation = history.find(({ id }) => id === activeId);
@@ -38,9 +38,14 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
   const savedEntries = activeConversation?.entries;
   const failed = pending?.error !== undefined;
   const draft = editedDraft ?? (failed ? pendingEntry?.text : undefined) ?? "";
-  const entries = pendingEntry && !failed && !savedEntries?.some(({ id }) => id === pendingEntry.id)
+  const baseEntries = pendingEntry && !failed && !savedEntries?.some(({ id }) => id === pendingEntry.id)
     ? [...(savedEntries ?? []), pendingEntry]
     : savedEntries;
+  const partial = failed ? undefined : pending?.partial;
+  const replyId = `${pendingEntry?.id}-reply`;
+  const entries: Entry[] | undefined = partial && baseEntries && !baseEntries.some(({ id }) => id === replyId)
+    ? [...baseEntries, { id: replyId, kind: "agent", text: partial }]
+    : baseEntries;
   const sending = pending !== undefined && !failed;
   const sidebarHistory = [
     ...pendingConversations.filter(({ id }) => !history.some((conversation) => conversation.id === id)),
@@ -103,7 +108,12 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
     input.current?.focus();
 
     try {
-      const conversation = await sendHistoryMessage(id, turnId, message, activeAgent.id, controller.signal);
+      const conversation = await sendHistoryMessage(id, turnId, message, activeAgent.id, controller.signal, (delta) => {
+        if (requests.current.get(id) !== controller) return;
+        setPendingConversations((current) => current.map((item) =>
+          item.id === id ? { ...item, partial: (item.partial ?? "") + delta } : item,
+        ));
+      });
       if (requests.current.get(id) !== controller) return;
       setHistory((current) => mergeHistory(current, [conversation]));
       setPendingConversations((current) => current.filter((item) => item.id !== id));
@@ -163,6 +173,7 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
             entries={entries}
             agentLabel={agentLabel ?? appName}
             sending={sending}
+            partial={partial}
             activeId={activeId}
           />
         )}

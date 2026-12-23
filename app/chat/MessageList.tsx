@@ -7,6 +7,7 @@ type MessageListProps = {
   entries: Entry[];
   agentLabel: string;
   sending: boolean;
+  partial?: string;
   activeId: string | null;
 };
 
@@ -14,18 +15,31 @@ export function MessageList({
   entries,
   agentLabel,
   sending,
+  partial,
   activeId,
 }: MessageListProps) {
   const conversationEnd = useRef<HTMLDivElement>(null);
 
+  const followReply = useRef(true);
   useEffect(() => {
-    if (entries.length > 0) {
+    followReply.current = true;
+  }, [activeId]);
+
+  useEffect(() => {
+    if (sending) followReply.current = true;
+  }, [sending]);
+
+  useEffect(() => {
+    if (entries.length > 0 && followReply.current) {
       conversationEnd.current?.scrollIntoView({ block: "end" });
     }
-  }, [activeId, entries.length, sending]);
+  }, [activeId, entries.length, sending, partial]);
 
   return (
-    <div className={styles.conversation}>
+    <div className={styles.conversation} onScroll={({ currentTarget }) => {
+      const { scrollHeight, scrollTop, clientHeight } = currentTarget;
+      followReply.current = scrollHeight - scrollTop - clientHeight < 64;
+    }}>
       <div className={styles.transcript} role="log" aria-label="대화 내용">
         {entries.map(({ id, kind, text }) => (
           <article key={id} className={styles.entry} data-kind={kind}>
@@ -50,7 +64,7 @@ export function MessageList({
         {sending && (
           <div className={styles.pending}>
             <span className={styles.pendingDot} aria-hidden="true" />
-            답변을 기다리는 중…
+            {partial ? "응답 처리 중…" : "답변을 기다리는 중…"}
           </div>
         )}
         <div ref={conversationEnd} />

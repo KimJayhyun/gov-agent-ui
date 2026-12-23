@@ -41,7 +41,7 @@ REACT_AGENT_TENANT=local
 REACT_AGENT_MODEL_ID=2
 ```
 
-모델 2는 로컬 Gemma 설정입니다. 모델 ID를 생략하면 agent-work 기본 모델을 사용합니다. Next.js가 A2A `message/stream`을 호출하고 완료된 텍스트를 저장해 한 번에 표시합니다. UI는 문서 결과물과 추천 질문을 표시하지 않습니다. 서버의 문서 생성·편집 도구는 그대로 활성화되어 있습니다.
+모델 2는 로컬 Gemma 설정입니다. 모델 ID를 생략하면 agent-work 기본 모델을 사용합니다. Next.js가 A2A `message/stream`을 호출하고 답변을 받는 즉시 화면에 표시합니다. 추천 질문 등 후속 처리가 끝나면 전체 답변을 저장하고 같은 대화에서 다음 메시지를 보낼 수 있습니다. UI는 문서 결과물과 추천 질문을 표시하지 않습니다. 서버의 문서 생성·편집 도구는 그대로 활성화되어 있습니다.
 
 - 법령 검색은 agent-work의 RAG42 컬렉션·검색 API와 재정렬 서비스가 필요합니다. 로컬 LM Studio만으로는 법령 자료를 조회할 수 없습니다.
 - 업무공간 검색은 `REACT_AGENT_INDEX`에 OpenSearch 인덱스 이름, `REACT_AGENT_ASMT_IDS`에 쉼표로 구분한 과제 ID를 모두 지정하면 추가됩니다. 현재 UI에는 사용자별 접근 제어가 없으므로 모든 UI 사용자가 열람해도 되는 자료만 지정하세요.
