@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { Entry } from "../../lib/chat-history";
+import { AgentAnswer } from "./AgentAnswer";
 import styles from "../chat.module.css";
 
 type MessageListProps = {
@@ -41,7 +42,9 @@ export function MessageList({
             <div className={styles.entryLabel}>
               {kind === "user" ? "나" : kind === "error" ? "오류" : agentLabel}
             </div>
-            <div className={styles.bubble}>{text}</div>
+            <div className={styles.bubble}>
+              {kind === "agent" ? <AgentAnswer text={text} /> : text}
+            </div>
           </article>
         ))}
         {sending && (
