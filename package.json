@@ -10,7 +10,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
-    "typecheck": "next typegen && tsc --noEmit"
+    "typecheck": "next typegen && tsc --noEmit",
+    "test": "node --experimental-strip-types --test scripts/answer-math.test.mjs"
   },
   "dependencies": {
     "katex": "^0.16.47",
@@ -24,11 +25,16 @@
     "remark-math": "^6.0.0"
   },
   "devDependencies": {
+    "@types/mdast": "^4.0.4",
     "@types/node": "^22.20.7",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "eslint": "^9.39.5",
     "eslint-config-next": "^16.4.6",
-    "typescript": "^5.9.3"
+    "micromark-extension-math": "^3.1.0",
+    "micromark-util-types": "^2.0.3",
+    "remark-parse": "^11.0.0",
+    "typescript": "^5.9.3",
+    "unified": "^11.0.5"
   }
 }
