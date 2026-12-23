@@ -39,6 +39,7 @@ export function useSidebar() {
   }
 
   return {
+    compact,
     desktopOpen,
     mobileOpen,
     isOpen,

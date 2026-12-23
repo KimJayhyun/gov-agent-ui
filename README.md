@@ -41,7 +41,7 @@ REACT_AGENT_TENANT=local
 REACT_AGENT_MODEL_ID=2
 ```
 
-모델 2는 로컬 Gemma 설정입니다. 모델 ID를 생략하면 agent-work 기본 모델을 사용합니다. Next.js가 A2A `message/stream`을 호출하고 답변을 받는 즉시 화면에 표시합니다. 추천 질문 등 후속 처리가 끝나면 전체 답변을 저장하고 같은 대화에서 다음 메시지를 보낼 수 있습니다. UI는 문서 결과물과 추천 질문을 표시하지 않습니다. 서버의 문서 생성·편집 도구는 그대로 활성화되어 있습니다.
+모델 2는 로컬 Gemma 설정입니다. 모델 ID를 생략하면 agent-work 기본 모델을 사용합니다. Next.js가 A2A `message/stream`을 호출하고 답변을 받는 즉시 화면에 표시합니다. 후속 처리가 끝나면 전체 답변을 저장하고 같은 대화에서 다음 메시지를 보낼 수 있습니다. CLABI Agent가 보내는 Markdown 문서는 미리보기 패널에 표시합니다.
 
 - 법령 검색은 agent-work의 RAG42 컬렉션·검색 API와 재정렬 서비스가 필요합니다. 로컬 LM Studio만으로는 법령 자료를 조회할 수 없습니다.
 - 업무공간 검색은 `REACT_AGENT_INDEX`에 OpenSearch 인덱스 이름, `REACT_AGENT_ASMT_IDS`에 쉼표로 구분한 과제 ID를 모두 지정하면 추가됩니다. 현재 UI에는 사용자별 접근 제어가 없으므로 모든 UI 사용자가 열람해도 되는 자료만 지정하세요.
@@ -69,6 +69,24 @@ CLOVA_AGENTS='[{"slug":"general","label":"일반 안내"},{"slug":"documents","l
 ## 화면 이름과 로고 바꾸기
 
 `.env.local`의 `APP_NAME`은 첫 화면 제목과 브라우저 탭 이름에 사용됩니다. 로고는 `public/`에 넣고, `APP_LOGO_PATH`에 `/`로 시작하는 경로를 지정합니다. 예를 들어 `public/logo.png`는 `/logo.png`입니다. 기본 로고는 [홍성군 공식 누리집의 심벌마크](https://www.hongseong.go.kr/kor/sub04_010701.do)입니다. 설정을 바꾼 뒤 UI 서버를 재시작하면 적용됩니다.
+
+## Markdown 문서 미리보기
+
+문서 작성은 **CLABI Agent**에서만 지원합니다. 위의 ReAct 설정으로 연결한 뒤 “문서 생성 도구로 주간보고 초안 작성해줘.”를 보내세요. CLOVA Studio 에이전트와 로컬 모의 서버의 **일반 안내**, **문서 안내**는 `SendMessage`의 결과를 채팅 답변으로만 표시합니다.
+
+첫 문서가 도착하면 데스크톱은 오른쪽 패널, 모바일은 채팅을 덮는 미리보기를 엽니다. 닫은 뒤에는 **문서 보기**로 다시 엽니다. 대화별로 가장 최근 문서 응답을 메모리에 보관하며 새로고침하면 미리보기는 초기화됩니다. 새 문서 작성이나 대화 저장이 실패하면 패널을 닫고 마지막으로 성공한 문서를 유지합니다.
+
+## 대화 스트리밍
+
+브라우저가 CLABI Agent에 대해 `POST /api/conversations`에 `operation: "send"`와 `Accept: text/event-stream`을 보내면 서버가 ReAct의 `message/stream`을 호출합니다. 서버는 SSE의 개별 문서 이벤트와 완료 Task의 문서 목록, 단일 JSON Task 응답을 처리합니다. SSE의 각 `data`는 JSON 객체입니다.
+
+- `statusUpdate`는 작업 상태와 메시지 조각을 전달합니다. 진행 설명이 있으면 `label`에 담습니다.
+- `artifactUpdate`는 `artifactId`별 Markdown 원문을 `text`에 담습니다. `append`가 참이면 이어 붙이고, 그 외에는 교체합니다. `lastChunk`는 해당 문서의 마지막 조각을 표시합니다.
+- `done`은 SQLite에 저장한 `conversation`을 전달합니다. 에이전트 오류도 기존 방식대로 대화에 기록합니다. 저장 실패 시에는 `error` 이벤트를 보냅니다.
+
+완료된 요청을 재전송하거나 스트리밍을 요청하지 않으면 기존 JSON 응답을 반환합니다. CLABI 스트리밍 요청에서는 문서와 별도인 채팅 답변을 이력에 저장합니다. 답변이 없거나 문서와 같으면 완료 문구만 저장합니다. 문서 전용 저장소는 없습니다.
+
+스트림 파서와 문서 병합 테스트는 `node --experimental-strip-types --test scripts/test-chat-stream.mjs`로 실행합니다.
 
 ## 서버 API 직접 호출
 

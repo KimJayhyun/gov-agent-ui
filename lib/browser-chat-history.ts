@@ -1,49 +1,19 @@
+import { reactId, readEvents, type ChatUpdate } from "./chat-stream";
 import { isAgentOption, isConversation, type Conversation } from "./chat-history";
 
 const endpoint = "/api/conversations";
 const legacyPrefix = "gov-agent:conversation:v1:";
 export const historyError = "대화를 불러오거나 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.";
 
-type OnDelta = (text: string) => void;
-
-async function readStream(body: ReadableStream<Uint8Array>, onDelta: OnDelta): Promise<Record<string, unknown>> {
-  const reader = body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      const lines = (buffer + decoder.decode(value, { stream: true })).split("\n");
-      buffer = lines.pop() ?? "";
-      for (const line of lines) {
-        if (!line.trim()) continue;
-        const event = JSON.parse(line);
-        if (typeof event?.delta === "string") onDelta(event.delta);
-        else if (event?.conversation || typeof event?.error === "string") return event;
-        else throw new Error(historyError);
-      }
-    }
-  } catch {
-    throw new Error(historyError);
-  } finally {
-    await reader.cancel().catch(() => undefined);
-  }
-  // A partial answer is never a confirmed turn.
-  throw new Error(historyError);
-}
-
-async function requestHistory(signal: AbortSignal, body?: unknown, onDelta?: OnDelta): Promise<Record<string, unknown>> {
+async function requestHistory(signal: AbortSignal, body?: unknown): Promise<Record<string, unknown>> {
   const response = await fetch(endpoint, body === undefined ? { signal, cache: "no-store" } : {
     method: "POST",
-    headers: { "Content-Type": "application/json", Accept: onDelta ? "application/x-ndjson" : "application/json" },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
     signal,
   }).catch(() => { throw new Error(historyError); });
-  const result = onDelta && response.body && response.headers.get("content-type")?.startsWith("application/x-ndjson")
-    ? await readStream(response.body, onDelta)
-    : await response.json().catch(() => null) as Record<string, unknown> | null;
-  if (!response.ok || !result || typeof result !== "object" || Array.isArray(result) || typeof result.error === "string") {
+  const result = await response.json().catch(() => null) as Record<string, unknown> | null;
+  if (!response.ok || !result || typeof result !== "object" || Array.isArray(result)) {
     throw new Error(typeof result?.error === "string" ? result.error : historyError);
   }
   return result;
@@ -120,12 +90,32 @@ export async function loadHistory(signal: AbortSignal) {
 }
 
 export async function sendHistoryMessage(
-  conversationId: string, turnId: string, message: string, agentId: string, signal: AbortSignal, onDelta: OnDelta,
-) {
-  const { conversation } = await requestHistory(signal, {
-    operation: "send", conversationId, turnId, message, agentId,
-  }, onDelta);
-  if (isConversation(conversation)) return conversation;
+  conversationId: string, turnId: string, message: string, agentId: string, signal: AbortSignal,
+  onUpdate: (event: ChatUpdate) => void,
+): Promise<Conversation> {
+  const body = { operation: "send", conversationId, turnId, message, agentId };
+  if (agentId !== reactId) {
+    const { conversation } = await requestHistory(signal, body);
+    if (isConversation(conversation)) return conversation;
+    throw new Error(historyError);
+  }
+  const response = await fetch(endpoint, {
+    method: "POST", signal,
+    headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+    body: JSON.stringify(body),
+  }).catch(() => { throw new Error(historyError); });
+  if (response.body && response.headers.get("content-type")?.startsWith("text/event-stream")) {
+    for await (const event of readEvents(response.body)) {
+      if (event.type === "done" && isConversation(event.conversation)) return event.conversation;
+      if (event.type === "error") throw new Error(event.error || historyError);
+      if (event.type === "statusUpdate" || event.type === "artifactUpdate") onUpdate(event);
+    }
+  } else {
+    // Replaying a completed turn and validation failures still return JSON.
+    const result = await response.json().catch(() => null);
+    if (response.ok && isConversation(result?.conversation)) return result.conversation;
+    if (typeof result?.error === "string") throw new Error(result.error);
+  }
   throw new Error(historyError);
 }
 

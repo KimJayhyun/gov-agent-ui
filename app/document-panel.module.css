@@ -1,0 +1,96 @@
+.documentPanel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  grid-column: 3;
+  grid-row: 1;
+  border-left: 1px solid var(--line);
+  background: var(--sidebar);
+}
+
+.documentBar {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 3rem;
+  padding-inline: 1rem 0.65rem;
+  border-bottom: 1px solid var(--line);
+  background: white;
+}
+
+.documentBar > svg { color: var(--accent); flex: none; }
+.documentBar strong, .documentBar select {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: inherit;
+  font-weight: 600;
+  border: none;
+  color: inherit;
+  background: transparent;
+}
+
+.documentBar button {
+  display: grid;
+  place-items: center;
+  margin-left: auto;
+  flex: none;
+  width: 2.1rem;
+  height: 2.1rem;
+  background: transparent;
+  border: none;
+  border-radius: 0.5rem;
+  color: var(--secondary);
+  cursor: pointer;
+}
+
+.documentBar button:hover { background: var(--line); }
+.documentScroll {
+  overflow: auto;
+  flex: 1;
+  padding: clamp(0.75rem, 2vw, 2rem);
+  overscroll-behavior: contain;
+}
+
+.paper {
+  max-width: 48rem;
+  min-height: 100%;
+  margin-inline: auto;
+  padding: clamp(1.25rem, 3.5vw, 4rem);
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 0.35rem;
+  box-shadow: 0 2px 6px #182b4808;
+  font-size: 0.9375rem;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+  overflow-x: auto;
+}
+
+.paper :is(h1,h2,h3,h4,h5,h6) { line-height: 1.45; letter-spacing: -0.025em; margin: 1.6em 0 0.65em; }
+.paper h1 { font-size: 1.7em; border-bottom: 2px solid var(--ink); padding-bottom: 0.65em; }
+.paper h2 { font-size: 1.3em; }
+.paper h3 { font-size: 1.1em; }
+.paper > :first-child { margin-top: 0; }
+.paper :is(ul,ol) { padding-left: 1.5em; }
+.paper li + li { margin-top: 0.3em; }
+.paper table { width: 100%; border-collapse: collapse; font-size: 0.92em; }
+.paper :is(th,td) { border: 1px solid var(--line); padding: 0.5em 0.8em; }
+.paper th, .paper pre, .paper code { background: var(--sidebar); }
+.paper pre { padding: 1em; overflow: auto; }
+.paper blockquote { margin-inline: 0; padding-left: 1em; border-left: 3px solid var(--accent); color: var(--secondary); }
+.paper a { color: var(--accent); }
+
+@media (max-width: 48rem) {
+  .documentPanel {
+    grid-column: 1;
+    grid-row: 2;
+    z-index: 0;
+    border: none;
+  }
+  .documentScroll { padding: 0; }
+  .paper { border: none; border-radius: 0; }
+}

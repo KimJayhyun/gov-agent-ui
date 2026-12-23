@@ -1,22 +1,19 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
-import { createInterface } from "node:readline";
-import { Readable } from "node:stream";
-import type { ReadableStream as NodeStream } from "node:stream/web";
+import { reactId, readEvents, type ChatUpdate } from "../chat-stream";
 import type { ChatRequest, ChatResponse } from "../chat-contract";
+import { readReactReply } from "../react-response";
 import { getClovaAgents } from "./clova-agent";
 
-export const reactId = "agent-work:react";
-
 export async function getAgents() {
-  const agents = await getClovaAgents();
+  const agents = (await getClovaAgents()).filter(({ id }) => id !== reactId);
   if (process.env.REACT_AGENT_ENABLED !== "true") return agents;
   return [{
     id: reactId,
     separateAfter: true,
     label: process.env.REACT_AGENT_NAME?.trim() || "CLABI Agent",
-  }, ...agents.filter(({ id }) => id !== reactId)];
+  }, ...agents];
 }
 
 function metadata() {
@@ -32,14 +29,14 @@ function metadata() {
 }
 
 export async function sendReactMessage(
-  request: ChatRequest, signal: AbortSignal, timeoutMs: number, onDelta?: (text: string) => void,
+  request: ChatRequest, signal: AbortSignal, timeoutMs: number, emit?: (event: ChatUpdate) => void,
 ): Promise<ChatResponse> {
   const timeout = AbortSignal.timeout(timeoutMs);
   const id = randomUUID();
   try {
     const response = await fetch(process.env.REACT_AGENT_URL?.trim() || "http://127.0.0.1:8180/", {
       method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+      headers: { "Content-Type": "application/json", Accept: "text/event-stream, application/json" },
       cache: "no-store", redirect: "error", signal: AbortSignal.any([signal, timeout]),
       body: JSON.stringify({
         jsonrpc: "2.0", id, method: "message/stream",
@@ -49,45 +46,14 @@ export async function sendReactMessage(
         } },
       }),
     });
-    if (!response.ok || !response.body || !response.headers.get("content-type")?.startsWith("text/event-stream")) {
+    if (!response.ok || !response.body) {
       await response.body?.cancel();
-      throw new Error("Invalid agent stream");
+      throw new Error("Invalid agent response");
     }
-
-    // agent-work emits one JSON-RPC object per SSE data line, followed by an empty completion.
-    const stream = Readable.fromWeb(response.body as NodeStream<Uint8Array>);
-    let text = "";
-    let searchFailed = false;
-    try {
-      for await (const line of createInterface({ input: stream, crlfDelay: Infinity })) {
-        if (!line.startsWith("data:")) continue;
-        const event = JSON.parse(line.slice(5));
-        if (event.id !== id || event.error || !event.result) throw new Error("Invalid agent event");
-        const { kind, status, metadata, contextId, taskId } = event.result;
-        if (kind !== "status-update") continue;
-        if (metadata?.msgType === "9999" || status.state === "failed") throw new Error("Agent failed");
-        if (metadata?.progress?.label?.includes("조회에 실패")) searchFailed = true;
-        if (status.message?.role === "agent") {
-          for (const part of status.message.parts) {
-            if (part.kind === "text" && typeof part.text === "string" && part.text && !searchFailed) {
-              text += part.text;
-              onDelta?.(part.text);
-            }
-          }
-        }
-        if (status.state === "completed" && typeof contextId === "string" && contextId &&
-            typeof taskId === "string" && taskId && (searchFailed || text.trim())) {
-          if (searchFailed) return {
-            status: "error", code: "task_failed", contextId, taskId,
-            text: "검색 서비스에서 자료를 조회하지 못했습니다. 검색 서버 연결을 확인해 주세요.",
-          };
-          return { status: "completed", contextId, taskId, text: text.trim() };
-        }
-      }
-      throw new Error("Incomplete agent stream");
-    } finally {
-      stream.destroy();
-    }
+    const events = response.headers.get("content-type")?.startsWith("text/event-stream")
+      ? readEvents(response.body)
+      : [await response.json()];
+    return await readReactReply(events, id, emit);
   } catch {
     return timeout.aborted
       ? { status: "error", code: "timeout", text: "ReAct 응답 시간이 초과되었습니다." }

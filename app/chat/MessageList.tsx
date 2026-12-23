@@ -8,6 +8,7 @@ type MessageListProps = {
   agentLabel: string;
   sending: boolean;
   partial?: string;
+  progress?: string;
   activeId: string | null;
 };
 
@@ -16,6 +17,7 @@ export function MessageList({
   agentLabel,
   sending,
   partial,
+  progress,
   activeId,
 }: MessageListProps) {
   const conversationEnd = useRef<HTMLDivElement>(null);
@@ -64,7 +66,7 @@ export function MessageList({
         {sending && (
           <div className={styles.pending}>
             <span className={styles.pendingDot} aria-hidden="true" />
-            {partial ? "응답 처리 중…" : "답변을 기다리는 중…"}
+            {progress ?? (partial ? "응답 처리 중…" : "답변을 기다리는 중…")}
           </div>
         )}
         <div ref={conversationEnd} />

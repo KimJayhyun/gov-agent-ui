@@ -9,6 +9,8 @@ import { AgentSelector } from "./chat/AgentSelector";
 import { Welcome } from "./chat/Welcome";
 import { historyError, loadHistory, mergeHistory, sendHistoryMessage } from "../lib/browser-chat-history";
 import type { AgentOption, Conversation, Entry } from "../lib/chat-history";
+import { useDocuments } from "./use-documents";
+import { DocumentPanel } from "./document-panel";
 import styles from "./chat.module.css";
 
 export function Chat({ appName, logoPath }: { appName: string; logoPath: string }) {
@@ -21,7 +23,8 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
   const [preferredAgentId, setPreferredAgentId] = useState<string>();
   const [historyStatus, setHistoryStatus] = useState<"loading" | "ready" | "error">("loading");
   const [loadAttempt, setLoadAttempt] = useState(0);
-  const [pendingConversations, setPendingConversations] = useState<(Conversation & { error?: string; partial?: string })[]>([]);
+  const [pendingConversations, setPendingConversations] = useState<(Conversation & { error?: string; partial?: string; progress?: string })[]>([]);
+  const { view, changeView, receiveDocument, finishDocuments } = useDocuments(activeId);
   const selectedId = useRef<string | null>(null);
   const sidebar = useSidebar();
   const activeConversation = history.find(({ id }) => id === activeId);
@@ -108,17 +111,25 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
     input.current?.focus();
 
     try {
-      const conversation = await sendHistoryMessage(id, turnId, message, activeAgent.id, controller.signal, (delta) => {
+      const conversation = await sendHistoryMessage(id, turnId, message, activeAgent.id, controller.signal, (event) => {
         if (requests.current.get(id) !== controller) return;
+        if (event.type === "artifactUpdate") receiveDocument(id, turnId, event);
+        const delta = event.type === "statusUpdate" ? event.text : "";
+        const progress = event.type === "statusUpdate" ? event.label
+          : event.lastChunk ? "답변을 마무리하는 중…" : "문서 수신 중…";
+        if (!delta && !progress) return;
         setPendingConversations((current) => current.map((item) =>
-          item.id === id ? { ...item, partial: (item.partial ?? "") + delta } : item,
+          item.id === id ? { ...item, partial: (item.partial ?? "") + delta, progress } : item,
         ));
       });
       if (requests.current.get(id) !== controller) return;
+      const reply = conversation.entries.find(item => item.id === `${turnId}-reply`);
+      finishDocuments(id, turnId, reply?.kind === "agent");
       setHistory((current) => mergeHistory(current, [conversation]));
       setPendingConversations((current) => current.filter((item) => item.id !== id));
     } catch (error) {
       if (requests.current.get(id) !== controller) return;
+      finishDocuments(id, turnId, false);
       const reason = error instanceof Error ? error.message : historyError;
       setPendingConversations((current) => current.map((item) =>
         item.id === id ? { ...item, error: reason } : item,
@@ -143,7 +154,7 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
   }
 
   return (
-    <div className={styles.shell}>
+    <div className={styles.shell} data-document={!!view?.open}>
       <Sidebar
         sidebarHistory={sidebarHistory}
         activeId={activeId}
@@ -156,7 +167,7 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
         className={styles.main}
         data-empty={!entries}
         aria-label="에이전트 채팅"
-        inert={sidebar.isOverlayOpen}
+        inert={sidebar.isOverlayOpen || (sidebar.compact && !!view?.open)}
       >
         <div className={styles.chatNavigation}>
           <a
@@ -167,6 +178,11 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
           >
             홍성군청 홈페이지
           </a>
+          {view && !view.open && (
+            <button type="button" className={styles.showDocument} onClick={() => changeView({ open: true })}>
+              문서 보기
+            </button>
+          )}
         </div>
         {entries && (
           <MessageList
@@ -174,6 +190,7 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
             agentLabel={agentLabel ?? appName}
             sending={sending}
             partial={partial}
+            progress={pending?.progress}
             activeId={activeId}
           />
         )}
@@ -230,6 +247,7 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
           </MessageInput>
         </div>
       </main>
+      {view?.open && !sidebar.isOverlayOpen && <DocumentPanel key={activeId} view={view} onChange={changeView} />}
     </div>
   );
 }
