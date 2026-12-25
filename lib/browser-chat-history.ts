@@ -1,5 +1,5 @@
 import { reactId, readEvents, type ChatUpdate } from "./chat-stream";
-import { isAgentOption, isConversation, type Conversation } from "./chat-history";
+import { isAgentOption, isConversation, type Conversation, type DocumentRef } from "./chat-history";
 
 const endpoint = "/api/conversations";
 const legacyPrefix = "gov-agent:conversation:v1:";
@@ -89,11 +89,26 @@ export async function loadHistory(signal: AbortSignal) {
   return { conversations: saved, ...catalog };
 }
 
+export async function loadDocuments(conversationId: string, signal: AbortSignal) {
+  const { conversation } = await requestHistory(signal, { operation: "documents", conversationId });
+  if (!isConversation(conversation)) throw new Error(historyError);
+  return conversation;
+}
+
+export async function saveDocument(conversationId: string, document: DocumentRef, change: string | number) {
+  const { conversation } = await requestHistory(new AbortController().signal, {
+    operation: "saveDocument", conversationId, ...document,
+    ...(typeof change === "number" ? { restoreVersion: change } : { text: change }),
+  });
+  if (isConversation(conversation)) return conversation;
+  throw new Error(historyError);
+}
+
 export async function sendHistoryMessage(
   conversationId: string, turnId: string, message: string, agentId: string, signal: AbortSignal,
-  onUpdate: (event: ChatUpdate) => void,
+  onUpdate: (event: ChatUpdate) => void, document?: DocumentRef,
 ): Promise<Conversation> {
-  const body = { operation: "send", conversationId, turnId, message, agentId };
+  const body = { operation: "send", conversationId, turnId, message, agentId, ...document };
   if (agentId !== reactId) {
     const { conversation } = await requestHistory(signal, body);
     if (isConversation(conversation)) return conversation;
@@ -123,7 +138,10 @@ export function mergeHistory(current: Conversation[], incoming: Conversation[]) 
   const byId = new Map(current.map((conversation) => [conversation.id, conversation]));
   for (const conversation of incoming) {
     const existing = byId.get(conversation.id);
-    if (!existing || existing.updatedAt <= conversation.updatedAt) byId.set(conversation.id, conversation);
+    if (!existing || existing.updatedAt < conversation.updatedAt ||
+        (existing.updatedAt === conversation.updatedAt && (!existing.documents || conversation.documents))) {
+      byId.set(conversation.id, conversation);
+    }
   }
   return [...byId.values()].sort((a, b) => b.updatedAt - a.updatedAt);
 }

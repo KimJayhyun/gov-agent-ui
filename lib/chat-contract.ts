@@ -13,6 +13,7 @@ type ChatTask = {
 export type ChatResponse =
   | (ChatTask & {
       status: "completed" | "input_required";
+      documents?: Map<string, string>;
       text: string;
     })
   | {

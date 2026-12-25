@@ -11,7 +11,8 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "next typegen && tsc --noEmit",
-    "test": "node --experimental-strip-types --test scripts/answer-math.test.mjs"
+    "test:documents": "node --test scripts/document-api.test.mjs",
+    "test": "node --experimental-strip-types --test scripts/answer-math.test.mjs scripts/test-chat-stream.mjs"
   },
   "dependencies": {
     "katex": "^0.16.47",

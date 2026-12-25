@@ -1,5 +1,6 @@
 import "server-only";
 
+import { clabiMessageParts, type CurrentDocument } from "../current-document";
 import { randomUUID } from "node:crypto";
 import { reactId, readEvents, type ChatUpdate } from "../chat-stream";
 import type { ChatRequest, ChatResponse } from "../chat-contract";
@@ -30,6 +31,7 @@ function metadata() {
 
 export async function sendReactMessage(
   request: ChatRequest, signal: AbortSignal, timeoutMs: number, emit?: (event: ChatUpdate) => void,
+  current?: CurrentDocument, documentIds: string[] = [],
 ): Promise<ChatResponse> {
   const timeout = AbortSignal.timeout(timeoutMs);
   const id = randomUUID();
@@ -42,7 +44,7 @@ export async function sendReactMessage(
         jsonrpc: "2.0", id, method: "message/stream",
         params: { message: {
           kind: "message", role: "user", messageId: randomUUID(), contextId: request.contextId,
-          parts: [{ kind: "text", text: request.message }], metadata: metadata(),
+          parts: clabiMessageParts(request.message, current), metadata: metadata(),
         } },
       }),
     });
@@ -53,7 +55,7 @@ export async function sendReactMessage(
     const events = response.headers.get("content-type")?.startsWith("text/event-stream")
       ? readEvents(response.body)
       : [await response.json()];
-    return await readReactReply(events, id, emit);
+    return await readReactReply(events, id, emit, current?.artifactId, documentIds);
   } catch {
     return timeout.aborted
       ? { status: "error", code: "timeout", text: "ReAct 응답 시간이 초과되었습니다." }

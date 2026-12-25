@@ -1,10 +1,11 @@
 import "server-only";
+import { reactId } from "../chat-stream";
 
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { ChatResponse } from "../chat-contract";
-import type { ChatContext, Conversation, Entry } from "../chat-history";
+import type { ChatContext, Conversation, DocumentRef, DocumentVersion, Entry } from "../chat-history";
 
 type ConversationRow = {
   id: string;
@@ -14,6 +15,7 @@ type ConversationRow = {
   pending_task_id: string | null;
   active_turn: string | null;
   active_until: number;
+  has_documents?: number;
 };
 
 let database: DatabaseSync | undefined;
@@ -53,12 +55,23 @@ function getDatabase() {
         FOREIGN KEY (owner_id, conversation_id) REFERENCES conversations (owner_id, id)
       ) STRICT;
 
+      CREATE TABLE IF NOT EXISTS document_versions (
+        owner_id TEXT NOT NULL, conversation_id TEXT NOT NULL, artifact_id TEXT NOT NULL,
+        version INTEGER NOT NULL, text TEXT NOT NULL, source TEXT NOT NULL, created_at INTEGER NOT NULL,
+        PRIMARY KEY (owner_id, conversation_id, artifact_id, version),
+        FOREIGN KEY (owner_id, conversation_id) REFERENCES conversations (owner_id, id)
+      ) STRICT;
+
       CREATE INDEX IF NOT EXISTS messages_by_conversation
       ON messages (owner_id, conversation_id, sequence);
     `);
     const columns = connection.prepare("PRAGMA table_info(conversations)").all();
     if (!columns.some(({ name }) => name === "agent_id")) {
       connection.exec("ALTER TABLE conversations ADD COLUMN agent_id TEXT");
+    }
+    const messages = connection.prepare("PRAGMA table_info(messages)").all();
+    if (!messages.some(({ name }) => name === "document_ref")) {
+      connection.exec("ALTER TABLE messages ADD COLUMN document_ref TEXT");
     }
     connection.exec("COMMIT");
     database = connection;
@@ -88,13 +101,15 @@ function getContext(row: ConversationRow): ChatContext | undefined {
     : undefined;
 }
 
-function toConversation(row: ConversationRow, entries: Entry[]): Conversation | undefined {
+function toConversation(row: ConversationRow, entries: Entry[], owner?: string): Conversation | undefined {
   const [first, ...rest] = entries;
   if (!first) return;
 
   return {
     id: row.id, agentId: row.agent_id ?? undefined, updatedAt: row.updated_at,
     context: getContext(row), entries: [first, ...rest],
+    hasDocuments: row.has_documents === 1 || undefined,
+    documents: owner && row.agent_id === reactId ? readDocuments(getDatabase(), owner, row.id) : undefined,
   };
 }
 
@@ -118,12 +133,14 @@ function decodeMessage(entry: Entry): Entry {
 export function listConversations(owner: string) {
   const db = getDatabase();
   const rows = db.prepare(`
-    SELECT c.*, m.id AS message_id, m.kind, json_quote(m.text) AS text
+    SELECT c.*, m.id AS message_id, m.kind, json_quote(m.text) AS text, d.present AS has_documents
     FROM conversations c
     JOIN messages m ON m.owner_id = c.owner_id AND m.conversation_id = c.id
+    LEFT JOIN (SELECT conversation_id, 1 AS present FROM document_versions
+      WHERE owner_id = ? GROUP BY conversation_id) d ON d.conversation_id = c.id
     WHERE c.owner_id = ?
     ORDER BY c.updated_at DESC, c.id, m.sequence
-  `).all(owner) as (ConversationRow & { message_id: string; kind: Entry["kind"]; text: string })[];
+  `).all(owner, owner) as (ConversationRow & { message_id: string; kind: Entry["kind"]; text: string })[];
   const conversations = new Map<string, Conversation>();
   for (const row of rows) {
     const entry = decodeMessage({ id: row.message_id, kind: row.kind, text: row.text });
@@ -137,10 +154,10 @@ export function listConversations(owner: string) {
   return [...conversations.values()];
 }
 
-function addMessage(db: DatabaseSync, owner: string, conversationId: string, entry: Entry) {
+function addMessage(db: DatabaseSync, owner: string, conversationId: string, entry: Entry, reference: string | null = null) {
   db.prepare(`
-    INSERT INTO messages (owner_id, conversation_id, id, kind, text) VALUES (?, ?, ?, ?, ?)
-  `).run(owner, conversationId, entry.id, entry.kind, entry.text);
+    INSERT INTO messages (owner_id, conversation_id, id, kind, text, document_ref) VALUES (?, ?, ?, ?, ?, ?)
+  `).run(owner, conversationId, entry.id, entry.kind, entry.text, reference);
 }
 
 export function importConversations(owner: string, records: Conversation[], defaultAgentId?: string) {
@@ -159,7 +176,56 @@ export function importConversations(owner: string, records: Conversation[], defa
   });
 }
 
-export function beginTurn(owner: string, { id, turn, message, agentId, defaultAgentId, timeoutMs }: {
+function readDocuments(db: DatabaseSync, owner: string, id: string) {
+  return db.prepare(`SELECT artifact_id AS artifactId, version, json_quote(text) AS text, source,
+    created_at AS createdAt FROM document_versions WHERE owner_id = ? AND conversation_id = ?
+    ORDER BY rowid`).all(owner, id).map(row => ({ ...row, text: JSON.parse(String(row.text)) }) as DocumentVersion);
+}
+
+export function loadDocumentConversation(owner: string, id: string) {
+  const db = getDatabase();
+  const row = readConversation(db, owner, id);
+  if (row?.agent_id !== reactId) return;
+  return toConversation(row, readMessages(db, owner, id), owner);
+}
+
+function latestDocument(db: DatabaseSync, owner: string, id: string, ref: DocumentRef) {
+  const row = db.prepare(`SELECT version, json_quote(text) AS text FROM document_versions
+    WHERE owner_id = ? AND conversation_id = ? AND artifact_id = ? ORDER BY version DESC LIMIT 1`)
+    .get(owner, id, ref.artifactId);
+  return row?.version === ref.version ? JSON.parse(String(row.text)) as string : undefined;
+}
+
+function appendVersion(db: DatabaseSync, owner: string, id: string, artifactId: string, text: string, source: DocumentVersion["source"]) {
+  db.prepare(`INSERT INTO document_versions
+    SELECT ?, ?, ?, COALESCE(MAX(version), 0) + 1, ?, ?, ? FROM document_versions
+    WHERE owner_id = ? AND conversation_id = ? AND artifact_id = ?`)
+    .run(owner, id, artifactId, text, source, Date.now(), owner, id, artifactId);
+}
+
+export function saveDocument(owner: string, id: string, ref: DocumentRef, change: string | number) {
+  return transaction(db => {
+    const row = readConversation(db, owner, id);
+    if (row?.agent_id !== reactId || (row.active_turn && row.active_until > Date.now())) return;
+    const previous = latestDocument(db, owner, id, ref);
+    if (previous === undefined) return;
+    const restoring = typeof change === "number";
+    const text = restoring
+      ? readDocuments(db, owner, id).find(doc => doc.artifactId === ref.artifactId && doc.version === change)?.text
+      : change;
+    if (text === undefined) return;
+    if (restoring || previous !== text) {
+      appendVersion(db, owner, id, ref.artifactId, text, restoring ? "restore" : "user");
+      db.prepare("UPDATE conversations SET updated_at = MAX(updated_at + 1, ?) WHERE owner_id = ? AND id = ?")
+        .run(Date.now(), owner, id);
+    }
+    const current = readConversation(db, owner, id);
+    return current && toConversation(current, readMessages(db, owner, id), owner);
+  });
+}
+
+export function beginTurn(owner: string, { id, turn, message, agentId, defaultAgentId, timeoutMs, document }: {
+  document?: DocumentRef;
   id: string;
   turn: string;
   message: string;
@@ -171,18 +237,21 @@ export function beginTurn(owner: string, { id, turn, message, agentId, defaultAg
     const now = Date.now();
     const row = readConversation(db, owner, id);
     if (row && (row.agent_id ?? defaultAgentId) !== agentId) return { state: "agent_mismatch" } as const;
+    const reference = document ? JSON.stringify([document.artifactId, document.version]) : null;
     const turnMessages = db.prepare(`
-      SELECT id, text = ? AS matches FROM messages WHERE owner_id = ? AND conversation_id = ?
+      SELECT id, (text = ? AND document_ref IS ?) AS matches FROM messages WHERE owner_id = ? AND conversation_id = ?
       AND id IN (?, ?)
-    `).all(message, owner, id, turn, `${turn}-reply`) as { id: string; matches: number }[];
+    `).all(message, reference, owner, id, turn, `${turn}-reply`) as { id: string; matches: number }[];
     const original = turnMessages.find((entry) => entry.id === turn);
     if (original && !original.matches) return { state: "mismatch" } as const;
     if (row && turnMessages.some((entry) => entry.id === `${turn}-reply`)) {
-      const conversation = toConversation(row, readMessages(db, owner, id));
+      const conversation = toConversation(row, readMessages(db, owner, id), owner);
       if (conversation) return { state: "completed", conversation } as const;
     }
     if (row?.active_turn && row.active_until > now) return { state: "busy" } as const;
 
+    const markdown = document && agentId === reactId ? latestDocument(db, owner, id, document) : undefined;
+    if (document && markdown === undefined) return { state: "stale" } as const;
     const expiresAt = now + timeoutMs;
     db.prepare(`
       INSERT INTO conversations (owner_id, id, updated_at, active_turn, active_until, agent_id)
@@ -194,31 +263,40 @@ export function beginTurn(owner: string, { id, turn, message, agentId, defaultAg
         agent_id = excluded.agent_id
     `).run(owner, id, now, turn, expiresAt, agentId);
     if (!original) {
-      addMessage(db, owner, id, { id: turn, kind: "user", text: message });
+      addMessage(db, owner, id, { id: turn, kind: "user", text: message }, reference);
     }
-    return { state: "started", context: row && getContext(row), expiresAt } as const;
+    const documentIds = agentId === reactId
+      ? db.prepare("SELECT DISTINCT artifact_id FROM document_versions WHERE owner_id = ? AND conversation_id = ?")
+        .all(owner, id).map(item => String(item.artifact_id))
+      : [];
+    return { state: "started", markdown, documentIds, context: row && getContext(row), expiresAt } as const;
   });
 }
 
-export function finishTurn(owner: string, id: string, turn: string, expiresAt: number, reply: ChatResponse) {
+export function finishTurn(owner: string, id: string, turn: string, expiresAt: number, reply: ChatResponse, target?: DocumentRef) {
   return transaction((db) => {
     const row = readConversation(db, owner, id);
     if (!row) return;
-    if (row.active_turn === turn && row.active_until === expiresAt) {
-      addMessage(db, owner, id, {
-        id: `${turn}-reply`, kind: reply.status === "error" ? "error" : "agent", text: reply.text,
-      });
-      const contextId = "contextId" in reply ? reply.contextId : row.context_id;
-      const taskId = "contextId" in reply
-        ? reply.status === "input_required" ? reply.taskId : null
-        : row.pending_task_id;
-      db.prepare(`
-        UPDATE conversations SET updated_at = MAX(updated_at + 1, ?), context_id = ?,
-          pending_task_id = ?, active_turn = NULL, active_until = 0
-        WHERE owner_id = ? AND id = ?
-      `).run(Date.now(), contextId, taskId, owner, id);
+    if (row.active_turn !== turn || row.active_until !== expiresAt || expiresAt <= Date.now() ||
+        (target && latestDocument(db, owner, id, target) === undefined)) return;
+    addMessage(db, owner, id, {
+      id: `${turn}-reply`, kind: reply.status === "error" ? "error" : "agent", text: reply.text,
+    });
+    if (row.agent_id === reactId && reply.status === "completed" && reply.documents) {
+      for (const [artifactId, text] of reply.documents) {
+        if (text.trim()) appendVersion(db, owner, id, artifactId, text, "agent");
+      }
     }
+    const contextId = "contextId" in reply ? reply.contextId : row.context_id;
+    const taskId = "contextId" in reply
+      ? reply.status === "input_required" ? reply.taskId : null
+      : row.pending_task_id;
+    db.prepare(`
+      UPDATE conversations SET updated_at = MAX(updated_at + 1, ?), context_id = ?,
+        pending_task_id = ?, active_turn = NULL, active_until = 0
+      WHERE owner_id = ? AND id = ?
+    `).run(Date.now(), contextId, taskId, owner, id);
     const current = readConversation(db, owner, id);
-    return current && toConversation(current, readMessages(db, owner, id));
+    return current && toConversation(current, readMessages(db, owner, id), owner);
   });
 }

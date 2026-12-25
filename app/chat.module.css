@@ -734,7 +734,7 @@
 
 @media (width > 48rem) {
   .shell[data-document="true"] {
-    grid-template-columns: auto minmax(16rem, 4fr) minmax(0, 6fr);
+    grid-template-columns: auto minmax(16rem, var(--chat-fr, 40fr)) minmax(0, var(--doc-fr, 60fr));
     --gutter: clamp(1rem, 2vw, 2rem);
   }
 }
@@ -751,3 +751,17 @@
 }
 
 .showDocument:hover { background: var(--line); }
+
+.editTarget {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.6rem 0.85rem;
+  margin-bottom: 0.5rem;
+  background: var(--soft);
+  color: var(--accent-deep);
+  border-radius: 0.6rem;
+}
+.editTarget span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.editTarget button { flex: none; border: 0; color: inherit; background: transparent; cursor: pointer; }

@@ -9,7 +9,17 @@ export type ChatContext = {
   pendingTaskId?: string;
 };
 
+export type DocumentRef = { artifactId: string; version: number };
+
+export type DocumentVersion = DocumentRef & {
+  text: string;
+  source: "agent" | "user" | "restore";
+  createdAt: number;
+};
+
 export type Conversation = {
+  hasDocuments?: boolean;
+  documents?: DocumentVersion[];
   id: string;
   agentId?: string;
   entries: [Entry, ...Entry[]];
@@ -39,12 +49,16 @@ function isEntry(value: unknown): value is Entry {
 
 export function isConversation(value: unknown): value is Conversation {
   if (!value || typeof value !== "object") return false;
-  const { id, agentId, entries, updatedAt, context } = value as Partial<Conversation>;
+  const { id, agentId, entries, updatedAt, context, documents } = value as Partial<Conversation>;
   return isHistoryId(id) && typeof updatedAt === "number" &&
     (agentId === undefined || (typeof agentId === "string" && agentId.length > 0)) &&
     Number.isSafeInteger(updatedAt) && updatedAt >= 0 &&
     Array.isArray(entries) && entries.length > 0 && entries.every(isEntry) &&
     entries[0].kind === "user" &&
+    (documents === undefined || (Array.isArray(documents) && documents.every(doc =>
+      doc && typeof doc.artifactId === "string" && typeof doc.text === "string" &&
+      Number.isSafeInteger(doc.version) && doc.version > 0 && Number.isSafeInteger(doc.createdAt) &&
+      ["agent", "user", "restore"].includes(doc.source)))) &&
     (context === undefined ||
       (typeof context?.contextId === "string" &&
         (context.pendingTaskId === undefined || typeof context.pendingTaskId === "string")));

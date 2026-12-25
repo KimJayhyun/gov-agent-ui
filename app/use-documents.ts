@@ -1,56 +1,55 @@
 import { useState } from "react";
+import type { Conversation } from "../lib/chat-history";
 import type { ChatUpdate } from "../lib/chat-stream";
 import { applyArtifact } from "../lib/react-response";
 
-export type DocumentView = {
-  turnId: string;
-  documents: Map<string, string>;
-  selected: string;
-  open: boolean;
-};
+type Panel = { open: boolean; chat?: boolean; version?: number; selected?: string; draft?: Map<string, string> };
 
-type Views = { saved?: DocumentView; draft?: DocumentView };
+export function useDocuments(conversation: Conversation | undefined, activeId: string | null) {
+  const [panels, setPanels] = useState(new Map<string, Panel>());
+  const panel = activeId ? panels.get(activeId) : undefined;
+  const versions = conversation?.documents ?? [];
+  const documents = panel?.draft ?? new Map(versions.map(doc => [doc.artifactId, doc.text]));
+  const selected = panel?.selected && documents.has(panel.selected) ? panel.selected
+    : versions.at(-1)?.artifactId ?? "";
+  const view = documents.size ? {
+    documents, selected, version: panel?.version, chat: panel?.chat, open: panel?.open ?? false, streaming: !!panel?.draft,
+    versions: versions.filter(doc => doc.artifactId === selected),
+  } : undefined;
 
-export function useDocuments(activeId: string | null) {
-  const [views, setViews] = useState(new Map<string, Views>());
-  const active = activeId ? views.get(activeId) : undefined;
+  const latest = view?.versions.at(-1);
+  const past = !!view?.open && !!view.version && view.version !== latest?.version;
+  const target = view?.open && !view.streaming && !past ? latest : undefined;
 
-  function changeView(change: Partial<Pick<DocumentView, "selected" | "open">>) {
+  function changeView(change: Partial<Omit<Panel, "draft">>) {
     if (!activeId) return;
-    setViews(current => {
-      const entry = current.get(activeId);
-      const key = entry?.draft ? "draft" : "saved";
-      const view = entry?.[key];
-      if (!view) return current;
-      return new Map(current).set(activeId, { ...entry, [key]: { ...view, ...change } });
+    setPanels(current => new Map(current).set(activeId, {
+      open: false, ...current.get(activeId), ...change,
+      ...(change.open === false || change.selected ? { version: undefined, chat: false } : {}),
+    }));
+  }
+
+  function receiveDocument(id: string, update: Extract<ChatUpdate, { type: "artifactUpdate" }>) {
+    setPanels(current => {
+      const previous = current.get(id);
+      const draft = new Map(previous?.draft);
+      applyArtifact(draft, update);
+      const next = previous?.draft ? { ...previous, draft } : { draft, open: true, selected: update.artifactId };
+      return new Map(current).set(id, next);
     });
   }
 
-  function receiveDocument(id: string, turnId: string, update: Extract<ChatUpdate, { type: "artifactUpdate" }>) {
-    setViews(current => {
+  function finishDocuments(id: string, success: boolean) {
+    setPanels(current => {
       const entry = current.get(id);
-      const previous = entry?.draft?.turnId === turnId ? entry.draft : undefined;
-      const documents = new Map(previous?.documents);
-      applyArtifact(documents, update);
-      const draft = {
-        turnId, documents, selected: previous?.selected ?? update.artifactId, open: previous?.open ?? true,
-      };
-      return new Map(current).set(id, { saved: entry?.saved, draft });
+      if (!entry?.draft) return current;
+      return new Map(current).set(id, {
+        open: success && entry.open,
+        selected: success ? entry.selected : undefined,
+      });
     });
   }
-
-  // The last chunk can arrive before the agent reports a failure or the database write fails.
-  function finishDocuments(id: string, turnId: string, success: boolean) {
-    setViews(current => {
-      const entry = current.get(id);
-      if (entry?.draft?.turnId !== turnId) return current;
-      const next = new Map(current);
-      if (success) next.set(id, { saved: entry.draft });
-      else if (entry.saved) next.set(id, { saved: { ...entry.saved, open: false } });
-      else next.delete(id);
-      return next;
-    });
-  }
-
-  return { view: active?.draft ?? active?.saved, changeView, receiveDocument, finishDocuments };
+  return { view, target, past, changeView, receiveDocument, finishDocuments };
 }
+
+export type DocumentView = NonNullable<ReturnType<typeof useDocuments>["view"]>;

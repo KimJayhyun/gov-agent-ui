@@ -7,7 +7,7 @@ export function applyArtifact(documents: Map<string, string>, update: Extract<Ch
 }
 
 type Part = { text?: unknown };
-type Artifact = { artifactId: string; parts: Part[] };
+type Artifact = { artifactId: string; parts: Part[]; metadata?: { document_action?: string; status?: string } };
 type AgentEvent = {
   kind: string;
   id?: string;
@@ -28,17 +28,33 @@ function textParts(parts: Part[]) {
 
 export async function readReactReply(
   events: AsyncIterable<Envelope> | Iterable<Envelope>, id: string, emit?: (event: ChatUpdate) => void,
+  target?: string, existingIds: string[] = [],
 ): Promise<ChatResponse> {
   const documents = new Map<string, string>();
+  const resolved = new Map<string, string>();
   let text = "";
   let searchFailed = false;
 
   function receive(artifact: Artifact | undefined, append: boolean, lastChunk: boolean) {
-    if (!artifact?.artifactId || !Array.isArray(artifact.parts)) throw new Error("Invalid artifact");
+    if (typeof artifact?.artifactId !== "string" || !artifact.artifactId || artifact.artifactId.includes("\0") || !Array.isArray(artifact.parts)) throw new Error("Invalid artifact");
+    const action = artifact.metadata?.document_action;
+    if (artifact.metadata?.status?.toLowerCase() === "failed") throw new Error("Document failed");
+    const key = artifact.artifactId;
+    let artifactId = resolved.get(key);
+    if (!artifactId) {
+      if (action === "revise" && !target) throw new Error("No current document");
+      artifactId = action === "revise" && target ? target : key;
+      if (action === "create" && existingIds.includes(key)) artifactId = crypto.randomUUID();
+      if (documents.has(artifactId)) throw new Error("Ambiguous document target");
+      resolved.set(key, artifactId);
+    }
     const update: ChatUpdate = {
-      type: "artifactUpdate", artifactId: artifact.artifactId, text: textParts(artifact.parts), append, lastChunk,
+      type: "artifactUpdate", artifactId, text: textParts(artifact.parts), append, lastChunk,
     };
     applyArtifact(documents, update);
+    if (lastChunk && /^\[EDIT\]\s/.test(documents.get(artifactId)?.trimStart() ?? "")) {
+      throw new Error("Invalid document result");
+    }
     emit?.(update);
   }
 
@@ -76,11 +92,15 @@ export async function readReactReply(
     };
     const markdown = [...documents.values()].join("\n\n").trim();
     const reply = text.trim() || markdown;
-    if (!reply || (documents.size && !markdown)) throw new Error("Empty agent response");
+    if ([...documents.values()].some(body => !body.trim() || /^\[EDIT\]\s/.test(body.trimStart()))) {
+      throw new Error("Invalid document result");
+    }
+    if (!reply) throw new Error("Empty agent response");
     // Store the acknowledgement with this turn so older replies never expose raw Markdown.
     return {
       status: "completed", contextId, taskId,
-      text: emit && reply === markdown ? "문서를 작성했습니다." : reply,
+      text: reply === markdown ? "문서를 작성했습니다." : reply,
+      ...(documents.size ? { documents } : {}),
     };
   }
   throw new Error("Incomplete agent stream");
