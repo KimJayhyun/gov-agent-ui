@@ -331,6 +331,44 @@
   cursor: pointer;
 }
 
+.cookieChoice {
+  display: grid;
+  gap: 0.625rem;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--panel);
+  line-height: var(--chat-line-height);
+}
+
+.cookieChoice p {
+  margin: 0;
+}
+
+.cookieChoice > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.cookieChoice button {
+  padding: 0.375rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--panel);
+  color: var(--accent-deep);
+  cursor: pointer;
+}
+
+.cookieChoice button:hover:not(:disabled) {
+  background: var(--line);
+}
+
+.cookieChoice button:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
 .composer {
   display: flex;
   align-items: flex-end;

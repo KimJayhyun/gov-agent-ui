@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { useSidebar } from "./chat/useSidebar";
 import { Sidebar } from "./chat/Sidebar";
 import { MessageList } from "./chat/MessageList";
 import { MessageInput } from "./chat/MessageInput";
 import { AgentSelector } from "./chat/AgentSelector";
 import { Welcome } from "./chat/Welcome";
-import { historyError, loadDocuments, loadHistory, mergeHistory, sendHistoryMessage, saveDocument } from "../lib/browser-chat-history";
+import { type ChatSession, consentToHistory, historyError, loadDocuments, loadHistory, mergeHistory, sendHistoryMessage, saveDocument } from "../lib/browser-chat-history";
 import type { AgentOption, Conversation, DocumentRef, Entry } from "../lib/chat-history";
 import { useDocuments } from "./use-documents";
 import { DocumentPanel } from "./document-panel";
@@ -21,7 +21,10 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
   const [defaultAgentId, setDefaultAgentId] = useState<string>();
   const [legacyAgentId, setLegacyAgentId] = useState<string>();
   const [preferredAgentId, setPreferredAgentId] = useState<string>();
-  const [historyStatus, setHistoryStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [historyStatus, setHistoryStatus] = useState<"loading" | "choice" | "ready" | "error">("loading");
+  const [identity, setIdentity] = useState<ChatSession>({});
+  const [savingConsent, setSavingConsent] = useState(false);
+  const [consentError, setConsentError] = useState<string>();
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [pendingConversations, setPendingConversations] = useState<(Conversation & { error?: string; reference?: DocumentRef; partial?: string; progress?: string })[]>([]);
   const [editing, setEditing] = useState(false);
@@ -61,11 +64,32 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
   ];
   const input = useRef<HTMLTextAreaElement>(null);
   const requests = useRef(new Map<string, AbortController>());
+  const historyRequest = useRef<AbortController | null>(null);
+  const consentRequest = useRef<AbortController | null>(null);
+
+  const applyHistory = useCallback(({ conversations, agents, defaultAgentId, legacyAgentId, session, key }: Awaited<ReturnType<typeof loadHistory>>) => {
+    if (session === "choice") {
+      for (const request of requests.current.values()) request.abort();
+      requests.current.clear();
+      selectedId.current = null;
+      setActiveId(null);
+      setEditing(false);
+      setPendingConversations([]);
+      setHistory([]);
+    } else {
+      setHistory(current => mergeHistory(current, conversations));
+    }
+    setIdentity(previous => previous.key === key ? previous : { ...previous, key });
+    setAgents(agents);
+    setDefaultAgentId(defaultAgentId);
+    setLegacyAgentId(legacyAgentId);
+    setHistoryStatus(session === "choice" ? "choice" : "ready");
+  }, []);
 
   const refreshOpenDocument = useEffectEvent(async (items: Conversation[], signal: AbortSignal) => {
     const item = items.find(entry => entry.id === activeId);
     if (view?.open && item?.hasDocuments && activeConversation?.updatedAt !== item.updatedAt) {
-      return mergeHistory(items, [await loadDocuments(item.id, signal)]);
+      return mergeHistory(items, [await loadDocuments(item.id, signal, identity)]);
     }
     return items;
   });
@@ -74,7 +98,7 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
     if (!activeId) return;
     setLoadError(undefined);
     try {
-      const loaded = await loadDocuments(activeId, new AbortController().signal);
+      const loaded = await loadDocuments(activeId, new AbortController().signal, identity);
       if (selectedId.current !== activeId) return;
       setHistory(current => mergeHistory(current, [loaded]));
       changeView({ open: true, chat: false });
@@ -84,37 +108,68 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
   }
 
   useEffect(() => {
-    const controller = new AbortController();
-
     async function refreshHistory() {
+      if (consentRequest.current) return;
+      historyRequest.current?.abort();
+      const controller = new AbortController();
+      historyRequest.current = controller;
       try {
-        const { conversations, agents, defaultAgentId, legacyAgentId } = await loadHistory(controller.signal);
-        if (controller.signal.aborted) return;
-        const refreshed = await refreshOpenDocument(conversations, controller.signal);
-        if (controller.signal.aborted) return;
-        setHistory((current) => mergeHistory(current, refreshed));
-        setAgents(agents);
-        setDefaultAgentId(defaultAgentId);
-        setLegacyAgentId(legacyAgentId);
-        setHistoryStatus("ready");
+        const result = await loadHistory(controller.signal, identity);
+        if (controller.signal.aborted || consentRequest.current) return;
+        const conversations = await refreshOpenDocument(result.conversations, controller.signal);
+        if (controller.signal.aborted || consentRequest.current) return;
+        applyHistory({ ...result, conversations });
       } catch {
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted && !consentRequest.current) {
           setHistoryStatus((status) => status === "ready" ? status : "error");
         }
       }
     }
 
-    void refreshHistory();
+    if (!identity.key || loadAttempt > 0) void refreshHistory();
     window.addEventListener("focus", refreshHistory);
     return () => {
-      controller.abort();
+      historyRequest.current?.abort();
       window.removeEventListener("focus", refreshHistory);
     };
-  }, [loadAttempt]);
+  }, [applyHistory, loadAttempt, identity]);
+
+  async function rememberHistory() {
+    if (consentRequest.current) return;
+    historyRequest.current?.abort();
+    const controller = new AbortController();
+    consentRequest.current = controller;
+    setSavingConsent(true);
+    setConsentError(undefined);
+    const { signal } = controller;
+    try {
+      await consentToHistory(signal);
+      const result = await loadHistory(signal);
+      if (signal.aborted) return;
+      if (result.session !== "remembered") {
+        setConsentError("브라우저에 쿠키를 저장하지 못했습니다. 쿠키를 허용하거나 이번 방문만 이용해 주세요.");
+        return;
+      }
+      applyHistory(result);
+    } catch {
+      if (!signal.aborted) setConsentError("저장 동의를 처리하지 못했습니다. 다시 시도해 주세요.");
+    } finally {
+      consentRequest.current = null;
+      if (!signal.aborted) setSavingConsent(false);
+    }
+  }
+
+  function startTemporaryChat() {
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    setConsentError(undefined);
+    setHistoryStatus("loading");
+    setIdentity({ temporaryToken: Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("") });
+  }
 
   useEffect(() => {
     const pending = requests.current;
     return () => {
+      consentRequest.current?.abort();
       for (const controller of pending.values()) controller.abort();
       pending.clear();
     };
@@ -151,7 +206,7 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
         setPendingConversations((current) => current.map((item) =>
           item.id === id ? { ...item, partial: (item.partial ?? "") + delta, progress } : item,
         ));
-      }, reference);
+      }, reference, identity);
       if (requests.current.get(id) !== controller) return;
       const reply = conversation.entries.find(item => item.id === `${turnId}-reply`);
       finishDocuments(id, reply?.kind === "agent");
@@ -232,6 +287,18 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
 
         <div className={styles.composerArea}>
           {!entries && <Welcome appName={appName} logoPath={logoPath} />}
+          {historyStatus === "choice" && (
+            <section className={styles.cookieChoice} aria-label="대화 기록 저장">
+              <p>대화 기록을 이 브라우저에서 다시 볼 수 있도록 쿠키를 1년간 저장할까요?</p>
+              <p>이번 방문만 이용하면 새로고침하거나 페이지를 닫은 뒤에는 대화 목록을 다시 열 수 없습니다.</p>
+              <div>
+                <button type="button" disabled={savingConsent} onClick={() => void rememberHistory()}>동의하고 저장</button>
+                <button type="button" disabled={savingConsent} onClick={startTemporaryChat}>이번 방문만 이용</button>
+              </div>
+              {savingConsent && <p role="status">쿠키를 확인하는 중입니다.</p>}
+              {consentError && <p role="alert" className={styles.historyNotice}>{consentError}</p>}
+            </section>
+          )}
           {historyStatus === "error" && (
             <p role="alert" className={styles.historyNotice}>
               대화 목록을 불러오지 못했습니다.{" "}
@@ -271,7 +338,7 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
               <button disabled={editing || sending} onClick={() => changeView({ open: false })}>문서 닫기</button>
             </div>
           )}
-          <MessageInput
+          {historyStatus !== "choice" && <MessageInput
             input={input}
             draft={draft}
             sending={sending}
@@ -287,7 +354,7 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
               agentLocked={agentLocked}
               onSelect={setPreferredAgentId}
             />
-          </MessageInput>
+          </MessageInput>}
         </div>
       </main>
       {view && visible && activeId && (
@@ -298,7 +365,7 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
             requestAnimationFrame(() => input.current?.focus());
           }}
           onSave={async (doc, change) => {
-            const saved = await saveDocument(activeId, { artifactId: doc.artifactId, version: doc.version }, change);
+            const saved = await saveDocument(activeId, { artifactId: doc.artifactId, version: doc.version }, change, identity);
             setHistory(current => mergeHistory(current, [saved]));
           }}
         />

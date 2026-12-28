@@ -1,5 +1,5 @@
 import { reactId, type ChatUpdate } from "../../../lib/chat-stream";
-import { randomUUID } from "node:crypto";
+import { readSession, rememberSession } from "../../../lib/server/chat-session";
 import { type NextRequest, NextResponse } from "next/server";
 import { isConversation, isHistoryId } from "../../../lib/chat-history";
 import { loadDocumentConversation, beginTurn, finishTurn, saveDocument, importConversations, listConversations } from "../../../lib/server/chat-history";
@@ -8,8 +8,6 @@ import { CLOVA_TIMEOUT_MS, getDefaultClovaAgentId, sendClovaMessage } from "../.
 
 export const runtime = "nodejs";
 
-const cookieName = "gov-agent-history";
-const sessionPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const turnPattern = /^\d{1,10}(?:-\d{1,10}){3}$/;
 const storageError = "대화 저장소에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.";
 
@@ -22,31 +20,16 @@ function legacyAgentId(agents: { id: string }[]) {
   return getDefaultClovaAgentId() ?? agents.find(({ id }) => id !== reactId)?.id;
 }
 
-function readOwner(request: NextRequest) {
-  const owner = request.cookies.get(cookieName)?.value;
-  return owner && sessionPattern.test(owner) ? owner : undefined;
-}
-
 export async function GET(request: NextRequest) {
   try {
-    const existingOwner = readOwner(request);
-    const owner = existingOwner ?? randomUUID();
     const agents = await getAgents();
-    const response = respond({
-      allowLegacyImport: process.env.DISABLE_LEGACY_IMPORT !== "1",
-      conversations: listConversations(owner), agents,
+    const session = readSession(request);
+    return respond({
+      session: session?.session ?? "choice", sessionKey: session?.key,
+      allowLegacyImport: session?.session === "remembered" && process.env.DISABLE_LEGACY_IMPORT !== "1",
+      conversations: session ? listConversations(session.owner) : [], agents,
       defaultAgentId: agents[0]?.id, legacyAgentId: legacyAgentId(agents),
     });
-    if (!existingOwner) {
-      response.cookies.set(cookieName, owner, {
-        httpOnly: true,
-        secure: request.nextUrl.protocol === "https:",
-        sameSite: "strict",
-        path: "/",
-        maxAge: 365 * 24 * 60 * 60,
-      });
-    }
-    return response;
   } catch (error) {
     console.error("Could not load chat history", error);
     return respond({ error: storageError }, 500);
@@ -54,16 +37,24 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const owner = readOwner(request);
-  if (!owner) return respond({ error: "대화 목록을 새로고침해 주세요." }, 401);
-
   const input: unknown = await request.json().catch(() => undefined);
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     return respond({ error: "요청이 올바르지 않습니다." }, 400);
   }
-  const { operation, conversations, conversationId, turnId, message, agentId, artifactId, version, text, restoreVersion } = input as Record<string, unknown>;
-
+  const { operation, consent, conversations, conversationId, turnId, message, agentId, artifactId, version, text, restoreVersion } = input as Record<string, unknown>;
+  if (operation === "consent" && consent === true &&
+      request.headers.get("content-type")?.split(";")[0].trim() === "application/json") {
+    const response = respond({ consent: true });
+    rememberSession(request, response);
+    return response;
+  }
   try {
+    const expected = request.headers.get("X-Chat-Session");
+    const current = readSession(request, expected ?? "");
+    if (!current) {
+      return respond({ error: "대화 목록을 새로고침해 주세요." }, expected ? 412 : 401);
+    }
+    const { owner } = current;
     if (operation === "documents" && isHistoryId(conversationId)) {
       const conversation = loadDocumentConversation(owner, conversationId);
       return conversation ? respond({ conversation }) : respond({ error: "문서를 찾을 수 없습니다." }, 404);
@@ -87,7 +78,7 @@ export async function POST(request: NextRequest) {
       return conversation ? respond({ conversation }) : respond({ error: conflict }, 409);
     }
 
-    if (operation === "import" && process.env.DISABLE_LEGACY_IMPORT !== "1" && Array.isArray(conversations) && conversations.every(isConversation)) {
+    if (operation === "import" && current.session === "remembered" && process.env.DISABLE_LEGACY_IMPORT !== "1" && Array.isArray(conversations) && conversations.every(isConversation)) {
       const defaultAgentId = legacyAgentId(await getAgents());
       importConversations(owner, conversations, defaultAgentId);
       return respond({ conversations: listConversations(owner) });

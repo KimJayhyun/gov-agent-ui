@@ -1,0 +1,46 @@
+import "server-only";
+import { createHash, randomUUID } from "node:crypto";
+import type { NextRequest, NextResponse } from "next/server";
+
+const cookieName = "gov-agent-history-consented";
+const legacyCookieName = "gov-agent-history";
+const sessionPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const temporaryPattern = /^[a-f0-9]{32}$/;
+
+function readCookieOwner(request: NextRequest, name: string) {
+  const owner = request.cookies.get(name)?.value;
+  return owner && sessionPattern.test(owner) ? owner : undefined;
+}
+
+function readTemporaryOwner(request: NextRequest) {
+  const token = request.headers.get("X-Temporary-Chat");
+  return token && temporaryPattern.test(token)
+    ? `temporary:${token}`
+    : undefined;
+}
+
+export function rememberSession(request: NextRequest, response: NextResponse) {
+  const cookieOwner = readCookieOwner(request, cookieName);
+  const owner =
+    cookieOwner ?? readCookieOwner(request, legacyCookieName) ?? randomUUID();
+  response.cookies.set(cookieName, owner, {
+    httpOnly: true,
+    secure: request.nextUrl.protocol === "https:",
+    sameSite: "strict",
+    path: "/",
+    maxAge: 365 * 24 * 60 * 60,
+  });
+  if (request.cookies.has(legacyCookieName))
+    response.cookies.delete(legacyCookieName);
+}
+
+export function readSession(request: NextRequest, expected?: string) {
+  const temporary = readTemporaryOwner(request);
+  if (request.headers.has("X-Temporary-Chat") && !temporary) return;
+  const owner = temporary ?? readCookieOwner(request, cookieName);
+  if (!owner) return;
+  // Only expose a comparison value to the browser, never the cookie credential.
+  const key = createHash("sha256").update(owner).digest("hex");
+  if (expected !== undefined && key !== expected) return;
+  return { owner, session: temporary ? "temporary" : "remembered", key };
+}

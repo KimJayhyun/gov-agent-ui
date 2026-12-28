@@ -5,6 +5,7 @@ import styles from "../chat.module.css";
 
 const emptyHistoryMessages = {
   loading: "대화 목록을 불러오는 중입니다.",
+  choice: "채팅 화면에서 대화 기록 저장 여부를 선택해 주세요.",
   ready: "저장된 대화가 없습니다.",
   error: "대화 목록을 불러오지 못했습니다.",
 };
@@ -12,7 +13,7 @@ const emptyHistoryMessages = {
 type SidebarProps = {
   sidebarHistory: Conversation[];
   activeId: string | null;
-  historyStatus: "loading" | "ready" | "error";
+  historyStatus: keyof typeof emptyHistoryMessages;
   sidebar: SidebarControls;
   openConversation: (id: string | null) => void;
 };

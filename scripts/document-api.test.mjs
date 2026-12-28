@@ -63,11 +63,38 @@ test("CLABI document versions, isolation, retries and expired turns", { timeout:
     if (await fetch(url).then(r => r.ok, () => false)) break;
     await delay(100);
   }
-  const session = async () => (await fetch(url)).headers.get("set-cookie").split(";")[0];
+  const firstVisit = await fetch(url);
+  assert.equal(firstVisit.headers.get("set-cookie"), null);
+  assert.equal((await firstVisit.json()).session, "choice");
+  const withoutConsent = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ operation: "consent", consent: false }),
+  });
+  assert.equal(withoutConsent.headers.get("set-cookie"), null);
+
+  async function session(cookie) {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(cookie && { cookie }) },
+      body: JSON.stringify({ operation: "consent", consent: true }),
+    });
+    assert.equal(response.status, 200);
+    const saved = response.headers.getSetCookie().find(value => value.startsWith("gov-agent-history-consented="));
+    assert.match(saved, /; Max-Age=31536000(?:;|$)/i);
+    assert.match(saved, /; HttpOnly(?:;|$)/i);
+    return saved.split(";")[0];
+  }
   const owner = await session();
   const other = await session();
-  async function post(body, status = 200, cookie = owner) {
-    const response = await fetch(url, { method: "POST", headers: { cookie, "Content-Type": "application/json" },
+  const keys = new Map();
+  for (const cookie of [owner, other]) {
+    const result = await (await fetch(url, { headers: { cookie } })).json();
+    keys.set(cookie, result.sessionKey);
+  }
+  async function post(body, status = 200, cookie = owner, headers = {}) {
+    const sessionHeaders = keys.has(cookie) ? { "X-Chat-Session": keys.get(cookie) } : {};
+    const response = await fetch(url, { method: "POST", headers: { cookie, "Content-Type": "application/json", ...sessionHeaders, ...headers },
       body: JSON.stringify({ ...body, conversationId: "conversation" }) });
     const data = await response.json();
     assert.equal(response.status, status, JSON.stringify(data));
@@ -77,6 +104,7 @@ test("CLABI document versions, isolation, retries and expired turns", { timeout:
   const send = { operation: "send", agentId: "agent-work:react", message: "초안", turnId: "1-1-1-1" };
   const save = { operation: "saveDocument", artifactId: "doc", version: 1, text: "# 직접 편집" };
   const load = { operation: "documents" };
+  await post(send, 412, other, { "X-Chat-Session": keys.get(owner) });
   const draft = await post(send);
   assert.equal(draft.documents.length, 1);
   await post(load, 404, other);
@@ -96,6 +124,29 @@ test("CLABI document versions, isolation, retries and expired turns", { timeout:
   await post({ ...revise, turnId: "1-3-1-1", version: 4, message: "expire" }, 409);
   assert.deepEqual((await post(load)).documents, fourth.documents);
   const list = await (await fetch(url, { headers: { cookie: owner } })).json();
+  assert.equal(list.session, "remembered");
   assert.equal(list.conversations[0].hasDocuments, true);
   assert.equal(list.conversations[0].documents, undefined);
+
+  const legacy = owner.replace("gov-agent-history-consented=", "gov-agent-history=");
+  const beforeConsent = await fetch(url, { headers: { cookie: legacy } });
+  assert.equal(beforeConsent.headers.get("set-cookie"), null);
+  assert.deepEqual((await beforeConsent.json()).conversations, []);
+  await post(load, 401, legacy);
+  assert.equal(await session(legacy), owner);
+
+  const temporaryHeaders = { "X-Temporary-Chat": "a".repeat(32) };
+  const temporary = await fetch(url, { headers: { ...temporaryHeaders, cookie: legacy } });
+  assert.equal(temporary.headers.get("set-cookie"), null);
+  const temporarySession = await temporary.json();
+  temporaryHeaders["X-Chat-Session"] = temporarySession.sessionKey;
+  assert.equal(temporarySession.session, "temporary");
+  assert.equal(temporarySession.allowLegacyImport, false);
+  assert.deepEqual(temporarySession.conversations, []);
+  await post(load, 404, owner, temporaryHeaders);
+  assert.equal((await post({ ...send, message: "임시 대화" }, 200, "", temporaryHeaders)).entries[0].text, "임시 대화");
+  assert.equal((await post(load, 200, "", temporaryHeaders)).entries[0].text, "임시 대화");
+  await post(load, 401, "");
+  const freshTemporary = await fetch(url, { headers: { "X-Temporary-Chat": "b".repeat(32) } });
+  assert.deepEqual((await freshTemporary.json()).conversations, []);
 });
