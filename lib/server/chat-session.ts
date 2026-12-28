@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import type { NextRequest, NextResponse } from "next/server";
+import { temporarySessionKey } from "./chat-history";
 
 const cookieName = "gov-agent-history-consented";
 const legacyCookieName = "gov-agent-history";
@@ -36,11 +37,16 @@ export function rememberSession(request: NextRequest, response: NextResponse) {
 
 export function readSession(request: NextRequest, expected?: string) {
   const temporary = readTemporaryOwner(request);
-  if (request.headers.has("X-Temporary-Chat") && !temporary) return;
-  const owner = temporary ?? readCookieOwner(request, cookieName);
+  if (request.headers.has("X-Temporary-Chat")) {
+    if (!temporary) return;
+    const key = temporarySessionKey(temporary, expected);
+    if (key) return { owner: temporary, session: "temporary", key };
+    return;
+  }
+  const owner = readCookieOwner(request, cookieName);
   if (!owner) return;
   // Only expose a comparison value to the browser, never the cookie credential.
   const key = createHash("sha256").update(owner).digest("hex");
   if (expected !== undefined && key !== expected) return;
-  return { owner, session: temporary ? "temporary" : "remembered", key };
+  return { owner, session: "remembered", key };
 }

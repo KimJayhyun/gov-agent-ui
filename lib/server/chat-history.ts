@@ -19,11 +19,81 @@ type ConversationRow = {
 };
 
 let database: DatabaseSync | undefined;
+const temporaryLifetime = 24 * 60 * 60 * 1000;
+
+function latestCleanupTime(now: number) {
+  // 03:00 KST is 18:00 UTC on the previous calendar day.
+  const scheduled = new Date(now).setUTCHours(18, 0, 0, 0);
+  return scheduled <= now ? scheduled : scheduled - 86_400_000;
+}
+
+function scheduleCleanup() {
+  const now = Date.now();
+  const next = latestCleanupTime(now) + 86_400_000;
+  setTimeout(() => {
+    try {
+      transaction((db) => purgeExpired(db, latestCleanupTime(Date.now())));
+    } catch (error) {
+      console.error("Could not clean up temporary chats", error);
+    } finally {
+      scheduleCleanup();
+    }
+  }, next - now).unref();
+}
+
+function purgeExpired(db: DatabaseSync, now: number, owner?: string) {
+  const cutoff = now - temporaryLifetime;
+  const expired = owner
+    ? db
+        .prepare(
+          "SELECT owner_id FROM temporary_sessions WHERE owner_id = ? AND last_activity <= ?",
+        )
+        .all(owner, cutoff)
+    : db
+        .prepare(
+          "SELECT owner_id FROM temporary_sessions WHERE last_activity <= ?",
+        )
+        .all(cutoff);
+  if (!expired.length) return;
+  const deletes = [
+    "document_versions",
+    "messages",
+    "conversations",
+    "temporary_sessions",
+  ].map((table) => db.prepare(`DELETE FROM ${table} WHERE owner_id = ?`));
+  for (const row of expired) {
+    for (const statement of deletes) statement.run(row.owner_id);
+  }
+}
+
+export function temporarySessionKey(owner: string, expected?: string) {
+  return transaction((db) => {
+    const now = Date.now();
+    purgeExpired(db, now, owner);
+    if (expected === undefined) {
+      db.prepare(
+        `INSERT OR IGNORE INTO temporary_sessions VALUES (?, lower(hex(randomblob(16))), ?)`,
+      ).run(owner, now);
+    }
+    const row = db
+      .prepare("SELECT session_key FROM temporary_sessions WHERE owner_id = ?")
+      .get(owner);
+    if (!row || (expected !== undefined && row.session_key !== expected))
+      return;
+    db.prepare(
+      "UPDATE temporary_sessions SET last_activity = ? WHERE owner_id = ?",
+    ).run(now, owner);
+    return String(row.session_key);
+  });
+}
 
 function getDatabase() {
   if (database) return database;
 
-  const path = resolve(/* turbopackIgnore: true */ process.env.CHAT_DB_PATH?.trim() || "data/chat.sqlite3");
+  const path = resolve(
+    /* turbopackIgnore: true */ process.env.CHAT_DB_PATH?.trim() ||
+      "data/chat.sqlite3",
+  );
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const connection = new DatabaseSync(path);
   try {
@@ -64,8 +134,18 @@ function getDatabase() {
 
       CREATE INDEX IF NOT EXISTS messages_by_conversation
       ON messages (owner_id, conversation_id, sequence);
+
+      CREATE TABLE IF NOT EXISTS temporary_sessions (
+        owner_id TEXT PRIMARY KEY, session_key TEXT NOT NULL, last_activity INTEGER NOT NULL
+      ) STRICT;
+      CREATE INDEX IF NOT EXISTS temporary_activity ON temporary_sessions(last_activity);
+      INSERT OR IGNORE INTO temporary_sessions
+        SELECT owner_id, lower(hex(randomblob(16))), MAX(updated_at)
+        FROM conversations WHERE owner_id GLOB 'temporary:*' GROUP BY owner_id;
     `);
-    const columns = connection.prepare("PRAGMA table_info(conversations)").all();
+    const columns = connection
+      .prepare("PRAGMA table_info(conversations)")
+      .all();
     if (!columns.some(({ name }) => name === "agent_id")) {
       connection.exec("ALTER TABLE conversations ADD COLUMN agent_id TEXT");
     }
@@ -73,8 +153,10 @@ function getDatabase() {
     if (!messages.some(({ name }) => name === "document_ref")) {
       connection.exec("ALTER TABLE messages ADD COLUMN document_ref TEXT");
     }
+    purgeExpired(connection, latestCleanupTime(Date.now()));
     connection.exec("COMMIT");
     database = connection;
+    scheduleCleanup();
     return connection;
   } catch (error) {
     connection.close();

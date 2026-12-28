@@ -149,4 +149,20 @@ test("CLABI document versions, isolation, retries and expired turns", { timeout:
   await post(load, 401, "");
   const freshTemporary = await fetch(url, { headers: { "X-Temporary-Chat": "b".repeat(32) } });
   assert.deepEqual((await freshTemporary.json()).conversations, []);
+  const db = new DatabaseSync(path);
+  try {
+    const temporaryOwner = "temporary:" + temporaryHeaders["X-Temporary-Chat"];
+    db.prepare("UPDATE temporary_sessions SET last_activity = ? WHERE owner_id = ?")
+      .run(Date.now() - 86_400_000, temporaryOwner);
+    await post(send, 412, "", temporaryHeaders);
+    for (const table of ["messages", "document_versions", "conversations", "temporary_sessions"]) {
+      assert.equal(db.prepare(`SELECT 1 FROM ${table} WHERE owner_id = ?`).get(temporaryOwner), undefined);
+    }
+    const renewed = await (await fetch(url, { headers: temporaryHeaders })).json();
+    assert.notEqual(renewed.sessionKey, temporarySession.sessionKey);
+    assert.deepEqual(renewed.conversations, []);
+    assert.deepEqual((await post(load)).documents, fourth.documents);
+  } finally {
+    db.close();
+  }
 });
