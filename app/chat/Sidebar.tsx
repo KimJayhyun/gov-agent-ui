@@ -30,10 +30,19 @@ export function Sidebar({
   openConversation,
 }: SidebarProps) {
   const [menuId, setMenuId] = useState<string>();
+  const [selection, setSelection] = useState<Set<string> | null>(null);
+  const selectedIds = sidebarHistory.filter(item => selection?.has(item.id)).map(item => item.id);
+  const allSelected = selectedIds.length === sidebarHistory.length;
+
+  async function deleteSelected() {
+    if (await onDelete(selectedIds)) setSelection(null);
+  }
+
   function handleSidebarKey(event: KeyboardEvent<HTMLElement>) {
     if (event.key === "Escape" && isOpen) {
       event.preventDefault();
-      if (menuId) setMenuId(undefined);
+      if (selection) setSelection(null);
+      else if (menuId) setMenuId(undefined);
       else close();
     }
   }
@@ -75,12 +84,47 @@ export function Sidebar({
           data-mobile-open={mobileOpen}
           hidden={!isOpen}
         >
-          <h2 className={styles.sidebarTitle}>대화 목록</h2>
+          <div className={styles.historyToolbar}>
+            {selection ? (
+              <>
+                <label>
+                  <input type="checkbox" checked={allSelected} disabled={clearing}
+                    ref={node => { if (node) node.indeterminate = selectedIds.length > 0 && !allSelected; }}
+                    onChange={() => setSelection(new Set(allSelected ? [] : sidebarHistory.map(item => item.id)))} />
+                  전체 선택
+                </label>
+                <button type="button" disabled={clearing} onClick={() => setSelection(null)}>취소</button>
+              </>
+            ) : (
+              <>
+                <h2 className={styles.sidebarTitle}>대화 목록</h2>
+                {historyStatus === "ready" && sidebarHistory.length > 0 && (
+                  <button type="button" disabled={clearing} onClick={() => setSelection(new Set())}>선택</button>
+                )}
+              </>
+            )}
+          </div>
           <nav className={styles.historyPanel} aria-label="저장된 대화">
             {sidebarHistory.length > 0 ? (
               <ul className={styles.historyList}>
                 {sidebarHistory.map(({ id, entries }) => {
                   const title = entries[0].text.replace(/\s+/g, " ");
+                  if (selection) {
+                    return (
+                      <li key={id}>
+                        <label className={styles.selectRow} title={title}>
+                          <input type="checkbox" disabled={clearing} checked={selection.has(id)}
+                            onChange={event => {
+                              const next = new Set(selection);
+                              if (event.target.checked) next.add(id);
+                              else next.delete(id);
+                              setSelection(next);
+                            }} />
+                          <span>{title}</span>
+                        </label>
+                      </li>
+                    );
+                  }
                   return (
                     <li key={id} className={styles.historyRow}>
                       <button
@@ -114,6 +158,12 @@ export function Sidebar({
               </p>
             )}
           </nav>
+          {selection && (
+            <button type="button" className={styles.deleteSelected} disabled={clearing || !selectedIds.length}
+              onClick={deleteSelected}>
+              {clearing ? "삭제 중…" : `${selectedIds.length}개 대화 삭제`}
+            </button>
+          )}
         </div>
       </aside>
 

@@ -146,7 +146,7 @@ test("CLABI document versions, isolation, retries and expired turns", { timeout:
   async function post(body, status = 200, cookie = owner, headers = {}) {
     const sessionHeaders = keys.has(cookie) ? { "X-Chat-Session": keys.get(cookie) } : {};
     const response = await fetch(url, { method: "POST", headers: { cookie, "Content-Type": "application/json", ...sessionHeaders, ...headers },
-      body: JSON.stringify({ ...body, conversationId: "conversation" }) });
+      body: JSON.stringify({ conversationId: "conversation", ...body }) });
     const data = await response.json();
     assert.equal(response.status, status, JSON.stringify(data));
     if (status === 200 && keys.has(cookie) && !headers["X-Temporary-Chat"]) {
@@ -273,6 +273,15 @@ test("CLABI document versions, isolation, retries and expired turns", { timeout:
     const afterTemporaryClear = await (await fetch(url, { headers: token })).json();
     assert.equal(afterTemporaryClear.session, "temporary");
     assert.deepEqual(afterTemporaryClear.conversations, []);
+    await post(load);
+    await post({ ...send, conversationId: "second" });
+    await post({ ...send, conversationId: "third" });
+    await remove(["second", "missing"], 404);
+    await post({ ...load, conversationId: "second" });
+    const batch = await remove(["second", "third", "second"], 200);
+    keys.set(owner, batch.sessionKey);
+    await post({ ...load, conversationId: "second" }, 404);
+    await post({ ...load, conversationId: "third" }, 404);
     await post(load);
   } finally {
     db.close();

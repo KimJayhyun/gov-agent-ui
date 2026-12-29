@@ -164,9 +164,70 @@
   display: none;
 }
 
+.historyToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-inline: 1.375rem 0.875rem;
+}
+
+.historyToolbar button {
+  border: 0;
+  background: transparent;
+  color: var(--accent-deep);
+  cursor: pointer;
+  min-height: 2.75rem;
+}
+
+.historyToolbar label, .selectRow {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  cursor: pointer;
+}
+
+.sidebarContent input[type="checkbox"] {
+  flex: none;
+  margin: 0;
+  width: 1rem;
+  height: 1rem;
+  accent-color: var(--accent-deep);
+}
+
+.selectRow {
+  min-height: 2.75rem;
+  padding-inline: 0.625rem;
+  border-radius: 0.5rem;
+}
+
+.selectRow:hover, .selectRow:has(:checked) {
+  background: var(--soft);
+}
+
+.selectRow span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.deleteSelected {
+  flex: none;
+  margin: auto 0.875rem max(1rem, env(safe-area-inset-bottom));
+  min-height: 2.75rem;
+  border: 0;
+  border-radius: 0.625rem;
+  color: white;
+  background: #aa2936;
+  cursor: pointer;
+}
+
+.deleteSelected:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .sidebarTitle {
   margin: 0;
-  padding: 0.625rem 1.25rem 0.5rem;
   color: var(--secondary);
   font-size: var(--label-size);
   font-weight: 700;
@@ -682,10 +743,6 @@
 
   .sidebarContent[data-mobile-open="false"] {
     display: none;
-  }
-
-  .sidebarTitle {
-    padding-top: 1.125rem;
   }
 
   .sidebarBackdrop {
