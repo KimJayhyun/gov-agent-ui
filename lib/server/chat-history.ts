@@ -2,6 +2,7 @@ import "server-only";
 import { reactId } from "../chat-stream";
 
 import { mkdirSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { ChatResponse } from "../chat-contract";
@@ -70,10 +71,38 @@ function purgeExpired(db: DatabaseSync, now: number, owner?: string) {
   }
 }
 
-export function hasActiveGuest(owner: string) {
-  return Boolean(getDatabase().prepare(
-    "SELECT 1 FROM users WHERE owner_id = ? AND type = 'guest' AND expires_at > ?",
-  ).get(owner, Date.now()));
+export function activeGuest(owner: string) {
+  return getDatabase().prepare(
+    "SELECT history_key FROM users WHERE owner_id = ? AND type = 'guest' AND expires_at > ?",
+  ).get(owner, Date.now()) as { history_key: string | null } | undefined;
+}
+
+function currentHistory(db: DatabaseSync, owner: string, key: string) {
+  return db.prepare(`
+    SELECT 1 FROM users u LEFT JOIN temporary_sessions t ON t.owner_id = u.owner_id
+    WHERE u.owner_id = ? AND COALESCE(t.session_key, u.history_key, ?) = ?
+  `).get(owner, key, key);
+}
+
+export function deleteConversations(owner: string, key: string, ids: string[]) {
+  return transaction(db => {
+    if (!currentHistory(db, owner, key)) return { status: 412 } as const;
+    const exists = db.prepare("SELECT 1 FROM conversations WHERE owner_id = ? AND id = ?");
+    if (!ids.every(id => exists.get(owner, id))) return { status: 404 } as const;
+    const documents = db.prepare("DELETE FROM document_versions WHERE owner_id = ? AND conversation_id = ?");
+    const messages = db.prepare("DELETE FROM messages WHERE owner_id = ? AND conversation_id = ?");
+    const conversations = db.prepare("DELETE FROM conversations WHERE owner_id = ? AND id = ?");
+    for (const id of ids) {
+      documents.run(owner, id);
+      messages.run(owner, id);
+      conversations.run(owner, id);
+    }
+    // Reject writes from tabs that still hold the deleted history.
+    const sessionKey = randomUUID();
+    db.prepare("UPDATE users SET history_key = ? WHERE owner_id = ?").run(sessionKey, owner);
+    db.prepare("UPDATE temporary_sessions SET session_key = ? WHERE owner_id = ?").run(sessionKey, owner);
+    return { status: 200, sessionKey } as const;
+  });
 }
 
 export function recordGuest(owner: string) {
@@ -191,6 +220,10 @@ function getDatabase() {
         SELECT owner_id, 'temporary', last_activity, last_activity, last_activity + ${temporaryLifetime}
         FROM temporary_sessions;
     `);
+    const users = connection.prepare("PRAGMA table_info(users)").all();
+    if (!users.some(({ name }) => name === "history_key")) {
+      connection.exec("ALTER TABLE users ADD COLUMN history_key TEXT");
+    }
     const columns = connection
       .prepare("PRAGMA table_info(conversations)")
       .all();
@@ -292,6 +325,7 @@ function addMessage(db: DatabaseSync, owner: string, conversationId: string, ent
 
 export function importConversations(owner: string, records: Conversation[], defaultAgentId?: string) {
   transaction((db) => {
+    if (activeGuest(owner)?.history_key !== null) return;
     const insert = db.prepare(`
       INSERT INTO conversations (owner_id, id, updated_at, context_id, pending_task_id, agent_id)
       VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (owner_id, id) DO NOTHING
@@ -354,7 +388,7 @@ export function saveDocument(owner: string, id: string, ref: DocumentRef, change
   });
 }
 
-export function beginTurn(owner: string, { id, turn, message, agentId, defaultAgentId, timeoutMs, document }: {
+export function beginTurn(owner: string, key: string, { id, turn, message, agentId, defaultAgentId, timeoutMs, document }: {
   document?: DocumentRef;
   id: string;
   turn: string;
@@ -364,6 +398,7 @@ export function beginTurn(owner: string, { id, turn, message, agentId, defaultAg
   timeoutMs: number;
 }) {
   return transaction((db) => {
+    if (!currentHistory(db, owner, key)) return { state: "changed" } as const;
     const now = Date.now();
     const row = readConversation(db, owner, id);
     if (row && (row.agent_id ?? defaultAgentId) !== agentId) return { state: "agent_mismatch" } as const;

@@ -179,6 +179,31 @@
   padding: 0.25rem 0.75rem 1rem;
 }
 
+.historyRow, .historyActions {
+  display: flex;
+  align-items: center;
+}
+
+.historyActions button {
+  min-width: 2.25rem;
+  min-height: 2.5rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: var(--secondary);
+  cursor: pointer;
+}
+
+.historyActions button:hover {
+  background: var(--line);
+}
+
+.historyActions .deleteItem {
+  color: #aa2936;
+  white-space: nowrap;
+  background: #fcebee;
+}
+
 .historyList {
   display: grid;
   gap: 0.125rem;
@@ -188,6 +213,7 @@
 }
 
 .historyItem {
+  min-width: 0;
   display: block;
   width: 100%;
   min-height: 2.75rem;

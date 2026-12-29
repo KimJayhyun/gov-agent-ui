@@ -238,6 +238,42 @@ test("CLABI document versions, isolation, retries and expired turns", { timeout:
     assert.notEqual(renewed.sessionKey, temporarySession.sessionKey);
     assert.deepEqual(renewed.conversations, []);
     assert.deepEqual((await post(load)).documents, fourth.documents);
+    async function remove(conversationIds, status, headers = { cookie: owner, "X-Chat-Session": keys.get(owner) }) {
+      const response = await fetch(url, {
+        method: "DELETE", headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ conversationIds }),
+      });
+      assert.equal(response.status, status);
+      return response.json();
+    }
+    await post({ operation: "clearHistory", confirm: true }, 400);
+    await remove([], 400);
+    await remove([null], 400);
+    await remove(["conversation"], 401, {});
+    await remove(["conversation"], 412, { cookie: owner, "X-Chat-Session": "stale" });
+    const token = { "X-Temporary-Chat": temporaryHeaders["X-Temporary-Chat"] };
+    const newHeaders = { ...token, "X-Chat-Session": renewed.sessionKey };
+    await post(send, 200, "", newHeaders);
+    const deletion = await remove(["conversation"], 200);
+    await post(send, 412);
+    const afterClear = await (await fetch(url, { headers: { cookie: owner } })).json();
+    assert.equal(afterClear.session, "remembered");
+    assert.equal(afterClear.allowLegacyImport, false);
+    assert.deepEqual(afterClear.conversations, []);
+    assert.notEqual(afterClear.sessionKey, keys.get(owner));
+    assert.equal(afterClear.sessionKey, deletion.sessionKey);
+    keys.set(owner, afterClear.sessionKey);
+    for (const table of ["conversations", "messages", "document_versions"]) {
+      assert.equal(db.prepare(`SELECT 1 FROM ${table} WHERE owner_id = ?`).get(ownerId), undefined);
+    }
+    await post(load, 404);
+    await post(send);
+    await post(load, 200, "", newHeaders);
+    await remove(["conversation"], 200, newHeaders);
+    const afterTemporaryClear = await (await fetch(url, { headers: token })).json();
+    assert.equal(afterTemporaryClear.session, "temporary");
+    assert.deepEqual(afterTemporaryClear.conversations, []);
+    await post(load);
   } finally {
     db.close();
   }

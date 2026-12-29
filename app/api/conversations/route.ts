@@ -2,7 +2,7 @@ import { reactId, type ChatUpdate } from "../../../lib/chat-stream";
 import { readSession, rememberSession, renewGuest } from "../../../lib/server/chat-session";
 import { type NextRequest, NextResponse } from "next/server";
 import { isConversation, isHistoryId } from "../../../lib/chat-history";
-import { loadDocumentConversation, beginTurn, finishTurn, saveDocument, importConversations, listConversations } from "../../../lib/server/chat-history";
+import { deleteConversations, loadDocumentConversation, beginTurn, finishTurn, saveDocument, importConversations, listConversations } from "../../../lib/server/chat-history";
 import { getAgents, sendReactMessage } from "../../../lib/server/react-agent";
 import { CLOVA_TIMEOUT_MS, getDefaultClovaAgentId, sendClovaMessage } from "../../../lib/server/clova-agent";
 
@@ -26,7 +26,7 @@ export async function GET(request: NextRequest) {
     const session = readSession(request);
     const response = respond({
       session: session?.session ?? "choice", sessionKey: session?.key,
-      allowLegacyImport: session?.session === "remembered" && process.env.DISABLE_LEGACY_IMPORT !== "1",
+      allowLegacyImport: session?.allowImport === true && process.env.DISABLE_LEGACY_IMPORT !== "1",
       conversations: session ? listConversations(session.owner) : [], agents,
       defaultAgentId: agents[0]?.id, legacyAgentId: legacyAgentId(agents),
     });
@@ -34,6 +34,25 @@ export async function GET(request: NextRequest) {
     return response;
   } catch (error) {
     console.error("Could not load chat history", error);
+    return respond({ error: storageError }, 500);
+  }
+}
+
+export async function DELETE(request: NextRequest) {
+  const input = await request.json().catch(() => null);
+  const ids: unknown = input?.conversationIds;
+  if (!Array.isArray(ids) || !ids.length || !ids.every(isHistoryId)) {
+    return respond({ error: "삭제할 대화를 선택해 주세요." }, 400);
+  }
+  try {
+    const key = request.headers.get("X-Chat-Session");
+    const current = readSession(request, key ?? "");
+    if (!current) return respond({ error: "대화 목록을 새로고침해 주세요." }, key ? 412 : 401);
+    const result = deleteConversations(current.owner, current.key, [...new Set(ids)]);
+    if (result.status !== 200) return respond({ error: "대화 목록이 변경되었습니다." }, result.status);
+    return respond({ sessionKey: result.sessionKey });
+  } catch (error) {
+    console.error("Could not delete conversations", error);
     return respond({ error: storageError }, 500);
   }
 }
@@ -82,7 +101,7 @@ export async function POST(request: NextRequest) {
       return conversation ? success(respond({ conversation })) : respond({ error: conflict }, 409);
     }
 
-    if (operation === "import" && current.session === "remembered" && process.env.DISABLE_LEGACY_IMPORT !== "1" && Array.isArray(conversations) && conversations.every(isConversation)) {
+    if (operation === "import" && current.allowImport && process.env.DISABLE_LEGACY_IMPORT !== "1" && Array.isArray(conversations) && conversations.every(isConversation)) {
       const defaultAgentId = legacyAgentId(await getAgents());
       importConversations(owner, conversations, defaultAgentId);
       return success(respond({ conversations: listConversations(owner) }));
@@ -97,10 +116,11 @@ export async function POST(request: NextRequest) {
     const agents = await getAgents();
     const agent = agentId === undefined ? agents[0] : agents.find(({ id }) => id === agentId);
     if (!agent) return respond({ error: "사용 가능한 에이전트를 선택해 주세요." }, 400);
-    const turn = beginTurn(owner, {
+    const turn = beginTurn(owner, current.key, {
       id: conversationId, turn: turnId, message, agentId: agent.id, document,
       defaultAgentId: legacyAgentId(agents), timeoutMs: CLOVA_TIMEOUT_MS + 30_000,
     });
+    if (turn.state === "changed") return respond({ error: conflict }, 412);
     if (turn.state === "stale") return respond({ error: conflict }, 409);
     if (turn.state === "agent_mismatch") return respond({ error: "다른 에이전트를 사용하려면 새 대화를 시작해 주세요." }, 409);
     if (turn.state === "busy") return respond({ error: "이 대화에서 답변을 기다리는 중입니다." }, 409);

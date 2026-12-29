@@ -1,4 +1,4 @@
-import type { KeyboardEvent } from "react";
+import { useState, type KeyboardEvent } from "react";
 import type { Conversation } from "../../lib/chat-history";
 import type { SidebarControls } from "./useSidebar";
 import styles from "../chat.module.css";
@@ -14,6 +14,8 @@ type SidebarProps = {
   sidebarHistory: Conversation[];
   activeId: string | null;
   historyStatus: keyof typeof emptyHistoryMessages;
+  clearing: boolean;
+  onDelete: (ids: string[]) => Promise<boolean>;
   sidebar: SidebarControls;
   openConversation: (id: string | null) => void;
 };
@@ -22,13 +24,17 @@ export function Sidebar({
   sidebarHistory,
   activeId,
   historyStatus,
+  clearing,
+  onDelete,
   sidebar: { desktopOpen, mobileOpen, isOpen, isOverlayOpen, toggleRef, toggle, close },
   openConversation,
 }: SidebarProps) {
+  const [menuId, setMenuId] = useState<string>();
   function handleSidebarKey(event: KeyboardEvent<HTMLElement>) {
     if (event.key === "Escape" && isOpen) {
       event.preventDefault();
-      close();
+      if (menuId) setMenuId(undefined);
+      else close();
     }
   }
 
@@ -76,7 +82,7 @@ export function Sidebar({
                 {sidebarHistory.map(({ id, entries }) => {
                   const title = entries[0].text.replace(/\s+/g, " ");
                   return (
-                    <li key={id}>
+                    <li key={id} className={styles.historyRow}>
                       <button
                         type="button"
                         className={styles.historyItem}
@@ -86,6 +92,18 @@ export function Sidebar({
                       >
                         {title}
                       </button>
+                      <div className={styles.historyActions} onBlur={event => {
+                        if (!event.currentTarget.contains(event.relatedTarget)) setMenuId(undefined);
+                      }}>
+                        <button type="button" aria-label={`${title} 메뉴`} aria-expanded={menuId === id}
+                          disabled={clearing} onClick={() => setMenuId(menuId === id ? undefined : id)}>⋯</button>
+                        {menuId === id && (
+                          <button type="button" className={styles.deleteItem} onClick={() => {
+                            setMenuId(undefined);
+                            void onDelete([id]);
+                          }}>삭제</button>
+                        )}
+                      </div>
                     </li>
                   );
                 })}

@@ -7,13 +7,15 @@ import { MessageList } from "./chat/MessageList";
 import { MessageInput } from "./chat/MessageInput";
 import { AgentSelector } from "./chat/AgentSelector";
 import { Welcome } from "./chat/Welcome";
-import { type ChatSession, consentToHistory, historyError, loadDocuments, loadHistory, mergeHistory, sendHistoryMessage, saveDocument } from "../lib/browser-chat-history";
+import { type ChatSession, consentToHistory, deleteConversations, historyError, loadDocuments, loadHistory, mergeHistory, sendHistoryMessage, saveDocument } from "../lib/browser-chat-history";
 import type { AgentOption, Conversation, DocumentRef, Entry } from "../lib/chat-history";
 import { useDocuments } from "./use-documents";
 import { DocumentPanel } from "./document-panel";
 import styles from "./chat.module.css";
 
-export function Chat({ appName, logoPath }: { appName: string; logoPath: string }) {
+type ChatProps = { appName: string; logoPath: string };
+
+export function Chat({ appName, logoPath }: ChatProps) {
   const [editedDraft, setDraft] = useState<string>();
   const [activeId, setActiveId] = useState<string | null>(null);
   const [history, setHistory] = useState<Conversation[]>([]);
@@ -23,6 +25,7 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
   const [preferredAgentId, setPreferredAgentId] = useState<string>();
   const [historyStatus, setHistoryStatus] = useState<"loading" | "choice" | "ready" | "error">("loading");
   const [identity, setIdentity] = useState<ChatSession>({});
+  const [clearing, setClearing] = useState(false);
   const [savingConsent, setSavingConsent] = useState(false);
   const [consentError, setConsentError] = useState<string>();
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -33,7 +36,7 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
   const selectedId = useRef<string | null>(null);
   const sidebar = useSidebar();
   const activeConversation = history.find(({ id }) => id === activeId);
-  const { view, target, past, changeView, receiveDocument, finishDocuments } = useDocuments(activeConversation, activeId);
+  const { view, target, past, changeView, receiveDocument, finishDocuments, removePanels } = useDocuments(activeConversation, activeId);
   const visible = !!view?.open && (editing || !sidebar.compact || !view.chat);
   const reference = target && { artifactId: target.artifactId, version: target.version };
   const pending = pendingConversations.find(({ id }) => id === activeId);
@@ -175,6 +178,42 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
     };
   }, []);
 
+  async function removeConversations(ids: string[]) {
+    const title = sidebarHistory.find(item => item.id === ids[0])?.entries[0].text.slice(0, 60);
+    const label = ids.length === 1 ? `‘${title}’ 대화` : `선택한 대화 ${ids.length}개`;
+    if (clearing || !identity.key || !window.confirm(
+      `${label}를 삭제할까요? 해당 대화와 문서 버전은 복구할 수 없습니다.`,
+    )) return false;
+    setClearing(true);
+    historyRequest.current?.abort();
+    try {
+      const key = await deleteConversations(identity, ids);
+      historyRequest.current?.abort();
+      setIdentity({ ...identity, key });
+      const deleted = new Set(ids);
+      for (const id of deleted) {
+        requests.current.get(id)?.abort();
+        requests.current.delete(id);
+      }
+      setHistory(items => items.filter(item => !deleted.has(item.id)));
+      setPendingConversations(items => items.filter(item => !deleted.has(item.id)));
+      removePanels(deleted);
+      if (selectedId.current && deleted.has(selectedId.current)) {
+        selectedId.current = null;
+        setActiveId(null);
+        setDraft(undefined);
+        setEditing(false);
+        setPreferredAgentId(undefined);
+      }
+      return true;
+    } catch {
+      window.alert("삭제 결과를 확인하지 못했습니다. 대화 목록을 새로고침해 주세요.");
+      return false;
+    } finally {
+      setClearing(false);
+    }
+  }
+
   async function sendMessage(value: string) {
     const message = value.trim();
     const currentId = selectedId.current;
@@ -249,6 +288,8 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
         sidebarHistory={sidebarHistory}
         activeId={activeId}
         historyStatus={historyStatus}
+        clearing={clearing}
+        onDelete={removeConversations}
         sidebar={sidebar}
         openConversation={openConversation}
       />
@@ -257,7 +298,7 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
         className={styles.main}
         data-empty={!entries}
         aria-label="에이전트 채팅"
-        inert={sidebar.isOverlayOpen || (sidebar.compact && visible)}
+        inert={clearing || sidebar.isOverlayOpen || (sidebar.compact && visible)}
       >
         <div className={styles.chatNavigation}>
           <a
@@ -366,6 +407,7 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
           }}
           onSave={async (doc, change) => {
             const saved = await saveDocument(activeId, { artifactId: doc.artifactId, version: doc.version }, change, identity);
+            if (selectedId.current !== activeId) return;
             setHistory(current => mergeHistory(current, [saved]));
           }}
         />

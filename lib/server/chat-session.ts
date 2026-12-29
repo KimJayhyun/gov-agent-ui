@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import type { NextRequest, NextResponse } from "next/server";
-import { hasActiveGuest, guestLifetimeSeconds, recordGuest, temporarySessionKey } from "./chat-history";
+import { activeGuest, guestLifetimeSeconds, recordGuest, temporarySessionKey } from "./chat-history";
 
 const cookieName = "gov-agent-history-consented";
 const legacyCookieName = "gov-agent-history";
@@ -23,7 +23,7 @@ function readTemporaryOwner(request: NextRequest) {
 export function rememberSession(request: NextRequest, response: NextResponse) {
   const cookieOwner = readCookieOwner(request, cookieName);
   const previous = cookieOwner ?? readCookieOwner(request, legacyCookieName);
-  const owner = previous && hasActiveGuest(previous) ? previous : randomUUID();
+  const owner = previous && activeGuest(previous) ? previous : randomUUID();
   renewGuest(request, response, owner);
   if (request.cookies.has(legacyCookieName))
     response.cookies.delete(legacyCookieName);
@@ -50,9 +50,11 @@ export function readSession(request: NextRequest, expected?: string) {
     return;
   }
   const owner = readCookieOwner(request, cookieName);
-  if (!owner || !hasActiveGuest(owner)) return;
+  if (!owner) return;
+  const guest = activeGuest(owner);
+  if (!guest) return;
   // Only expose a comparison value to the browser, never the cookie credential.
-  const key = createHash("sha256").update(owner).digest("hex");
+  const key = guest.history_key ?? createHash("sha256").update(owner).digest("hex");
   if (expected !== undefined && key !== expected) return;
-  return { owner, session: "remembered", key };
+  return { owner, session: "remembered", key, allowImport: guest.history_key === null };
 }

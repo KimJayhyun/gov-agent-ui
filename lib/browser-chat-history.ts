@@ -25,6 +25,7 @@ async function requestHistory(
   signal: AbortSignal,
   body?: unknown,
   identity?: ChatSession,
+  method = body === undefined ? "GET" : "POST",
 ): Promise<Record<string, unknown>> {
   const headers = sessionHeaders(identity);
   if (body !== undefined) headers.set("Content-Type", "application/json");
@@ -32,7 +33,7 @@ async function requestHistory(
     signal,
     headers,
     cache: "no-store",
-    method: body === undefined ? "GET" : "POST",
+    method,
     body: body === undefined ? undefined : JSON.stringify(body),
   }).catch(() => {
     throw new Error(historyError);
@@ -87,6 +88,19 @@ function asHistory(value: unknown): Conversation[] {
 
 export async function consentToHistory(signal: AbortSignal) {
   await requestHistory(signal, { operation: "consent", consent: true });
+}
+
+export async function deleteConversations(identity: ChatSession, conversationIds: string[]) {
+  const result = await requestHistory(new AbortController().signal, { conversationIds }, identity, "DELETE");
+  if (typeof result.sessionKey !== "string") throw new Error(historyError);
+  if (!identity.temporaryToken) {
+    try {
+      for (const id of conversationIds) window.localStorage.removeItem(legacyPrefix + id);
+    } catch {
+      // The server also disables legacy imports after deletion.
+    }
+  }
+  return result.sessionKey;
 }
 
 export async function loadHistory(signal: AbortSignal, identity?: ChatSession) {
