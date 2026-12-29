@@ -19,6 +19,19 @@ async function listen(server) {
 test("CLABI document versions, isolation, retries and expired turns", { timeout: 30000 }, async t => {
   const dir = await mkdtemp(join(tmpdir(), "clabi-documents-"));
   const path = join(dir, "history.sqlite");
+  const previous = new DatabaseSync(path);
+  const day = 86_400_000;
+  const now = Date.now();
+  previous.exec(`
+    CREATE TABLE conversations (
+      owner_id TEXT NOT NULL, id TEXT NOT NULL, updated_at INTEGER NOT NULL,
+      context_id TEXT, pending_task_id TEXT, active_turn TEXT,
+      active_until INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (owner_id, id)
+    ) STRICT;
+    INSERT INTO conversations (owner_id, id, updated_at)
+      VALUES ('legacy-owner', 'first', 100), ('legacy-owner', 'second', ${now});
+  `);
+  previous.close();
   const agent = createServer(async (request, response) => {
     let raw = "";
     for await (const chunk of request) raw += chunk;
@@ -87,9 +100,22 @@ test("CLABI document versions, isolation, retries and expired turns", { timeout:
   }
   const owner = await session();
   const other = await session();
+  const ownerId = owner.split("=")[1];
+  const initial = new DatabaseSync(path);
+  const guest = initial.prepare("SELECT * FROM users WHERE owner_id = ?").get(ownerId);
+  const migrated = initial.prepare("SELECT * FROM users WHERE owner_id = 'legacy-owner'").get();
+  initial.close();
+  assert.equal(guest.type, "guest");
+  assert.equal(guest.expires_at - guest.created_at, 365 * 86_400_000);
+  assert.equal(migrated.created_at, 100);
+  assert.equal(migrated.last_active_at, now);
+  assert.equal(migrated.expires_at, now + 365 * day);
   const keys = new Map();
   for (const cookie of [owner, other]) {
-    const result = await (await fetch(url, { headers: { cookie } })).json();
+    const response = await fetch(url, { headers: { cookie } });
+    assert.equal(response.headers.get("set-cookie").split(";")[0], cookie);
+    assert.match(response.headers.get("set-cookie"), /Max-Age=31536000/i);
+    const result = await response.json();
     keys.set(cookie, result.sessionKey);
   }
   async function post(body, status = 200, cookie = owner, headers = {}) {
@@ -98,6 +124,11 @@ test("CLABI document versions, isolation, retries and expired turns", { timeout:
       body: JSON.stringify({ ...body, conversationId: "conversation" }) });
     const data = await response.json();
     assert.equal(response.status, status, JSON.stringify(data));
+    if (status === 200 && keys.has(cookie) && !headers["X-Temporary-Chat"]) {
+      assert.equal(response.headers.get("set-cookie").split(";")[0], cookie);
+    } else {
+      assert.equal(response.headers.get("set-cookie"), null);
+    }
     return data.conversation;
   }
 
@@ -129,6 +160,23 @@ test("CLABI document versions, isolation, retries and expired turns", { timeout:
   assert.equal(list.conversations[0].documents, undefined);
 
   const legacy = owner.replace("gov-agent-history-consented=", "gov-agent-history=");
+  const revisited = new DatabaseSync(path);
+  const updated = revisited.prepare("SELECT * FROM users WHERE owner_id = ?").get(ownerId);
+  revisited.prepare("UPDATE users SET expires_at = 0 WHERE owner_id = ?").run(other.split("=")[1]);
+  revisited.close();
+  const expired = await fetch(url, { headers: { cookie: other } });
+  assert.equal(expired.headers.get("set-cookie"), null);
+  assert.equal((await expired.json()).session, "choice");
+  assert.notEqual(await session(other), other);
+  const removed = "gov-agent-history-consented=00000000-0000-4000-8000-000000000001";
+  const missing = await fetch(url, { headers: { cookie: removed } });
+  assert.equal(missing.headers.get("set-cookie"), null);
+  assert.equal((await missing.json()).session, "choice");
+  assert.notEqual(await session(removed), removed);
+  assert.equal(updated.created_at, guest.created_at);
+  assert.equal(updated.expires_at - updated.last_active_at, 365 * 86_400_000);
+  assert.ok(updated.expires_at > guest.expires_at);
+  assert.ok(updated.last_active_at > guest.last_active_at);
   const beforeConsent = await fetch(url, { headers: { cookie: legacy } });
   assert.equal(beforeConsent.headers.get("set-cookie"), null);
   assert.deepEqual((await beforeConsent.json()).conversations, []);
@@ -152,10 +200,13 @@ test("CLABI document versions, isolation, retries and expired turns", { timeout:
   const db = new DatabaseSync(path);
   try {
     const temporaryOwner = "temporary:" + temporaryHeaders["X-Temporary-Chat"];
+    const user = db.prepare("SELECT * FROM users WHERE owner_id = ?").get(temporaryOwner);
+    assert.equal(user.type, "temporary");
+    assert.equal(user.expires_at - user.last_active_at, 86_400_000);
     db.prepare("UPDATE temporary_sessions SET last_activity = ? WHERE owner_id = ?")
-      .run(Date.now() - 86_400_000, temporaryOwner);
+      .run(Date.now() - 86_400_000 - 60_000, temporaryOwner);
     await post(send, 412, "", temporaryHeaders);
-    for (const table of ["messages", "document_versions", "conversations", "temporary_sessions"]) {
+    for (const table of ["messages", "document_versions", "conversations", "temporary_sessions", "users"]) {
       assert.equal(db.prepare(`SELECT 1 FROM ${table} WHERE owner_id = ?`).get(temporaryOwner), undefined);
     }
     const renewed = await (await fetch(url, { headers: temporaryHeaders })).json();

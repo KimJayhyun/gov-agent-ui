@@ -20,6 +20,7 @@ type ConversationRow = {
 
 let database: DatabaseSync | undefined;
 const temporaryLifetime = 24 * 60 * 60 * 1000;
+export const guestLifetimeSeconds = 365 * 24 * 60 * 60;
 
 function latestCleanupTime(now: number) {
   // 03:00 KST is 18:00 UTC on the previous calendar day.
@@ -60,10 +61,31 @@ function purgeExpired(db: DatabaseSync, now: number, owner?: string) {
     "messages",
     "conversations",
     "temporary_sessions",
+    "users",
   ].map((table) => db.prepare(`DELETE FROM ${table} WHERE owner_id = ?`));
   for (const row of expired) {
     for (const statement of deletes) statement.run(row.owner_id);
   }
+}
+
+export function hasActiveGuest(owner: string) {
+  return Boolean(getDatabase().prepare(
+    "SELECT 1 FROM users WHERE owner_id = ? AND type = 'guest' AND expires_at > ?",
+  ).get(owner, Date.now()));
+}
+
+export function recordGuest(owner: string) {
+  const db = getDatabase();
+  const now = Date.now();
+  const expiresAt = now + guestLifetimeSeconds * 1000;
+  db.prepare(`
+    INSERT INTO users (owner_id, type, created_at, last_active_at, expires_at)
+    VALUES (?, 'guest', ?, ?, ?)
+    ON CONFLICT(owner_id) DO UPDATE SET
+      last_active_at = MAX(users.last_active_at, excluded.last_active_at),
+      expires_at = excluded.expires_at
+    WHERE excluded.last_active_at >= users.last_active_at
+  `).run(owner, now, now, expiresAt);
 }
 
 export function temporarySessionKey(owner: string, expected?: string) {
@@ -83,6 +105,12 @@ export function temporarySessionKey(owner: string, expected?: string) {
     db.prepare(
       "UPDATE temporary_sessions SET last_activity = ? WHERE owner_id = ?",
     ).run(now, owner);
+    db.prepare(`
+      INSERT INTO users (owner_id, type, created_at, last_active_at, expires_at)
+      VALUES (?, 'temporary', ?, ?, ?)
+      ON CONFLICT(owner_id) DO UPDATE SET
+        last_active_at = excluded.last_active_at, expires_at = excluded.expires_at
+    `).run(owner, now, now, now + temporaryLifetime);
     return String(row.session_key);
   });
 }
@@ -101,6 +129,15 @@ function getDatabase() {
       PRAGMA busy_timeout = 5000;
       PRAGMA journal_mode = WAL;
       BEGIN IMMEDIATE;
+
+      CREATE TABLE IF NOT EXISTS users (
+        owner_id TEXT PRIMARY KEY,
+        type TEXT NOT NULL CHECK (type IN ('guest', 'temporary')),
+        created_at INTEGER NOT NULL,
+        last_active_at INTEGER NOT NULL,
+        expires_at INTEGER
+      ) STRICT;
+      CREATE INDEX IF NOT EXISTS users_by_expiry ON users(type, expires_at);
 
       CREATE TABLE IF NOT EXISTS conversations (
         owner_id TEXT NOT NULL,
@@ -142,6 +179,15 @@ function getDatabase() {
       INSERT OR IGNORE INTO temporary_sessions
         SELECT owner_id, lower(hex(randomblob(16))), MAX(updated_at)
         FROM conversations WHERE owner_id GLOB 'temporary:*' GROUP BY owner_id;
+
+      INSERT OR IGNORE INTO users (owner_id, type, created_at, last_active_at, expires_at)
+        SELECT owner_id, 'guest', MIN(updated_at), MAX(updated_at), NULL
+        FROM conversations WHERE owner_id NOT GLOB 'temporary:*' GROUP BY owner_id;
+      UPDATE users SET expires_at = last_active_at + ${guestLifetimeSeconds * 1000}
+        WHERE type = 'guest' AND expires_at IS NULL;
+      INSERT OR IGNORE INTO users (owner_id, type, created_at, last_active_at, expires_at)
+        SELECT owner_id, 'temporary', last_activity, last_activity, last_activity + ${temporaryLifetime}
+        FROM temporary_sessions;
     `);
     const columns = connection
       .prepare("PRAGMA table_info(conversations)")

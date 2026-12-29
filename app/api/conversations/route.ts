@@ -1,5 +1,5 @@
 import { reactId, type ChatUpdate } from "../../../lib/chat-stream";
-import { readSession, rememberSession } from "../../../lib/server/chat-session";
+import { readSession, rememberSession, renewGuest } from "../../../lib/server/chat-session";
 import { type NextRequest, NextResponse } from "next/server";
 import { isConversation, isHistoryId } from "../../../lib/chat-history";
 import { loadDocumentConversation, beginTurn, finishTurn, saveDocument, importConversations, listConversations } from "../../../lib/server/chat-history";
@@ -24,12 +24,14 @@ export async function GET(request: NextRequest) {
   try {
     const agents = await getAgents();
     const session = readSession(request);
-    return respond({
+    const response = respond({
       session: session?.session ?? "choice", sessionKey: session?.key,
       allowLegacyImport: session?.session === "remembered" && process.env.DISABLE_LEGACY_IMPORT !== "1",
       conversations: session ? listConversations(session.owner) : [], agents,
       defaultAgentId: agents[0]?.id, legacyAgentId: legacyAgentId(agents),
     });
+    if (session?.session === "remembered") renewGuest(request, response, session.owner);
+    return response;
   } catch (error) {
     console.error("Could not load chat history", error);
     return respond({ error: storageError }, 500);
@@ -42,22 +44,24 @@ export async function POST(request: NextRequest) {
     return respond({ error: "요청이 올바르지 않습니다." }, 400);
   }
   const { operation, consent, conversations, conversationId, turnId, message, agentId, artifactId, version, text, restoreVersion } = input as Record<string, unknown>;
-  if (operation === "consent" && consent === true &&
-      request.headers.get("content-type")?.split(";")[0].trim() === "application/json") {
-    const response = respond({ consent: true });
-    rememberSession(request, response);
-    return response;
-  }
   try {
+    if (operation === "consent" && consent === true &&
+        request.headers.get("content-type")?.split(";")[0].trim() === "application/json") {
+      const response = respond({ consent: true });
+      rememberSession(request, response);
+      return response;
+    }
     const expected = request.headers.get("X-Chat-Session");
     const current = readSession(request, expected ?? "");
     if (!current) {
       return respond({ error: "대화 목록을 새로고침해 주세요." }, expected ? 412 : 401);
     }
     const { owner } = current;
+    const success = (response: NextResponse) =>
+      current.session === "remembered" ? renewGuest(request, response, owner) : response;
     if (operation === "documents" && isHistoryId(conversationId)) {
       const conversation = loadDocumentConversation(owner, conversationId);
-      return conversation ? respond({ conversation }) : respond({ error: "문서를 찾을 수 없습니다." }, 404);
+      return conversation ? success(respond({ conversation })) : respond({ error: "문서를 찾을 수 없습니다." }, 404);
     }
     const document = typeof artifactId === "string" && artifactId && !artifactId.includes("\0") &&
       typeof version === "number" && Number.isSafeInteger(version) && version > 0
@@ -75,13 +79,13 @@ export async function POST(request: NextRequest) {
         return respond({ error: "저장할 문서를 확인해 주세요." }, 400);
       }
       const conversation = saveDocument(owner, conversationId, document, change);
-      return conversation ? respond({ conversation }) : respond({ error: conflict }, 409);
+      return conversation ? success(respond({ conversation })) : respond({ error: conflict }, 409);
     }
 
     if (operation === "import" && current.session === "remembered" && process.env.DISABLE_LEGACY_IMPORT !== "1" && Array.isArray(conversations) && conversations.every(isConversation)) {
       const defaultAgentId = legacyAgentId(await getAgents());
       importConversations(owner, conversations, defaultAgentId);
-      return respond({ conversations: listConversations(owner) });
+      return success(respond({ conversations: listConversations(owner) }));
     }
 
     if (operation !== "send" || !isHistoryId(conversationId) ||
@@ -101,7 +105,7 @@ export async function POST(request: NextRequest) {
     if (turn.state === "agent_mismatch") return respond({ error: "다른 에이전트를 사용하려면 새 대화를 시작해 주세요." }, 409);
     if (turn.state === "busy") return respond({ error: "이 대화에서 답변을 기다리는 중입니다." }, 409);
     if (turn.state === "mismatch") return respond({ error: "이전 요청과 메시지가 일치하지 않습니다." }, 409);
-    if (turn.state === "completed") return respond({ conversation: turn.conversation });
+    if (turn.state === "completed") return success(respond({ conversation: turn.conversation }));
 
     const { context, expiresAt } = turn;
     const currentDocument = document && turn.markdown ? { ...document, text: turn.markdown } : undefined;
@@ -146,14 +150,14 @@ export async function POST(request: NextRequest) {
         },
         cancel() { abort.abort(); },
       });
-      return new Response(stream, { headers: {
+      return success(new NextResponse(stream, { headers: {
         "Content-Type": ndjson ? "application/x-ndjson; charset=utf-8" : "text/event-stream; charset=utf-8",
         "Cache-Control": "private, no-store, no-transform",
         "X-Accel-Buffering": "no",
-      } });
+      } }));
     }
     const conversation = await run(request.signal);
-    return conversation ? respond({ conversation }) : respond({ error: conflict }, 409);
+    return conversation ? success(respond({ conversation })) : respond({ error: conflict }, 409);
   } catch (error) {
     console.error("Could not save chat history", error);
     return respond({ error: storageError }, 500);

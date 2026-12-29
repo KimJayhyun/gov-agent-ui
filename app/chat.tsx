@@ -289,7 +289,7 @@ export function Chat({ appName, logoPath }: { appName: string; logoPath: string 
           {!entries && <Welcome appName={appName} logoPath={logoPath} />}
           {historyStatus === "choice" && (
             <section className={styles.cookieChoice} aria-label="대화 기록 저장">
-              <p>대화 기록을 이 브라우저에서 다시 볼 수 있도록 쿠키를 1년간 저장할까요?</p>
+              <p>이 브라우저에서 대화 기록을 다시 볼 수 있도록 쿠키를 저장할까요? 접속하거나 대화를 이용할 때마다 쿠키 유효기간이 1년으로 갱신됩니다.</p>
               <p>이번 방문만 이용하면 새로고침하거나 페이지를 닫은 뒤에는 대화 목록을 다시 열 수 없습니다. 임시 대화는 마지막 활동 24시간 후 만료되며, 매일 새벽 3시(한국 시간)에 만료된 대화와 문서를 삭제합니다.</p>
               <div>
                 <button type="button" disabled={savingConsent} onClick={() => void rememberHistory()}>동의하고 저장</button>
