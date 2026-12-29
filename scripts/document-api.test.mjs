@@ -22,6 +22,9 @@ test("CLABI document versions, isolation, retries and expired turns", { timeout:
   const previous = new DatabaseSync(path);
   const day = 86_400_000;
   const now = Date.now();
+  const scheduled = new Date(now).setUTCHours(18, 0, 0, 0);
+  const cleanup = scheduled <= now ? scheduled : scheduled - day;
+  const cutoff = cleanup - 365 * day;
   previous.exec(`
     CREATE TABLE conversations (
       owner_id TEXT NOT NULL, id TEXT NOT NULL, updated_at INTEGER NOT NULL,
@@ -29,7 +32,24 @@ test("CLABI document versions, isolation, retries and expired turns", { timeout:
       active_until INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (owner_id, id)
     ) STRICT;
     INSERT INTO conversations (owner_id, id, updated_at)
-      VALUES ('legacy-owner', 'first', 100), ('legacy-owner', 'second', ${now});
+      VALUES ('legacy-owner', 'first', 100), ('legacy-owner', 'second', ${now}),
+             ('expired', 'first', ${cutoff}), ('recent', 'first', ${cutoff + 1});
+    CREATE TABLE messages (
+      sequence INTEGER PRIMARY KEY, owner_id TEXT NOT NULL, conversation_id TEXT NOT NULL,
+      id TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL,
+      UNIQUE(owner_id, conversation_id, id),
+      FOREIGN KEY(owner_id, conversation_id) REFERENCES conversations(owner_id, id)
+    ) STRICT;
+    INSERT INTO messages(owner_id, conversation_id, id, kind, text)
+      SELECT owner_id, id, 'msg', 'user', 'hello' FROM conversations;
+    CREATE TABLE document_versions (
+      owner_id TEXT NOT NULL, conversation_id TEXT NOT NULL, artifact_id TEXT NOT NULL,
+      version INTEGER NOT NULL, text TEXT NOT NULL, source TEXT NOT NULL, created_at INTEGER NOT NULL,
+      PRIMARY KEY(owner_id, conversation_id, artifact_id, version),
+      FOREIGN KEY(owner_id, conversation_id) REFERENCES conversations(owner_id, id)
+    ) STRICT;
+    INSERT INTO document_versions
+      SELECT owner_id, id, 'doc', 1, 'draft', 'agent', updated_at FROM conversations;
   `);
   previous.close();
   const agent = createServer(async (request, response) => {
@@ -104,6 +124,11 @@ test("CLABI document versions, isolation, retries and expired turns", { timeout:
   const initial = new DatabaseSync(path);
   const guest = initial.prepare("SELECT * FROM users WHERE owner_id = ?").get(ownerId);
   const migrated = initial.prepare("SELECT * FROM users WHERE owner_id = 'legacy-owner'").get();
+  for (const table of ["users", "conversations", "messages", "document_versions"]) {
+    const exists = initial.prepare(`SELECT 1 FROM ${table} WHERE owner_id = ?`);
+    assert.equal(exists.get("expired"), undefined, table);
+    assert.ok(exists.get("recent"), table);
+  }
   initial.close();
   assert.equal(guest.type, "guest");
   assert.equal(guest.expires_at - guest.created_at, 365 * 86_400_000);

@@ -35,7 +35,7 @@ function scheduleCleanup() {
     try {
       transaction((db) => purgeExpired(db, latestCleanupTime(Date.now())));
     } catch (error) {
-      console.error("Could not clean up temporary chats", error);
+      console.error("Could not clean up expired chats", error);
     } finally {
       scheduleCleanup();
     }
@@ -52,9 +52,11 @@ function purgeExpired(db: DatabaseSync, now: number, owner?: string) {
         .all(owner, cutoff)
     : db
         .prepare(
-          "SELECT owner_id FROM temporary_sessions WHERE last_activity <= ?",
+          `SELECT owner_id FROM temporary_sessions WHERE last_activity <= ?
+           UNION ALL
+           SELECT owner_id FROM users WHERE type = 'guest' AND expires_at <= ?`,
         )
-        .all(cutoff);
+        .all(cutoff, now);
   if (!expired.length) return;
   const deletes = [
     "document_versions",
