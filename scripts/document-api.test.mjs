@@ -150,14 +150,18 @@ test("CLABI document versions, isolation, retries and expired turns", { timeout:
   initial.close();
   assert.equal(guest.type, "guest");
   assert.equal(guest.expires_at - guest.created_at, 365 * 86_400_000);
+  const tags = new Map();
   const keys = new Map();
   for (const cookie of [owner, other]) {
     const response = await fetch(url, { headers: { cookie } });
     assert.equal(response.headers.get("set-cookie").split(";")[0], cookie);
     assert.match(response.headers.get("set-cookie"), /Max-Age=31536000/i);
     const result = await response.json();
+    assert.equal(typeof result.ownerTag, "string");
+    tags.set(cookie, result.ownerTag);
     keys.set(cookie, result.sessionKey);
   }
+  assert.notEqual(tags.get(owner), tags.get(other));
   async function post(body, status = 200, cookie = owner, headers = {}) {
     const sessionHeaders = keys.has(cookie) ? { "X-Chat-Session": keys.get(cookie) } : {};
     const endpoint = body.operation ? url : chatUrl;
@@ -272,6 +276,7 @@ test("CLABI document versions, isolation, retries and expired turns", { timeout:
     const afterClear = await (await fetch(url, { headers: { cookie: owner } })).json();
     assert.equal(afterClear.session, "remembered");
     assert.deepEqual(afterClear.conversations, []);
+    assert.equal(afterClear.ownerTag, tags.get(owner));
     assert.notEqual(afterClear.sessionKey, keys.get(owner));
     assert.equal(afterClear.sessionKey, deletion.sessionKey);
     keys.set(owner, afterClear.sessionKey);

@@ -62,5 +62,6 @@ export function readSession(request: NextRequest, expected?: string) {
   // Only expose a comparison value to the browser, never the cookie credential.
   const key = guest.history_key ?? createHash("sha256").update(owner).digest("hex");
   if (expected !== undefined && key !== expected) return;
-  return { owner, session: "remembered", key };
+  const ownerTag = createHash("sha256").update("history-owner:" + owner).digest("hex");
+  return { owner, session: "remembered", key, ownerTag };
 }

@@ -4,7 +4,7 @@ import { isAgentOption, isConversation, type Conversation, type DocumentRef } fr
 const endpoint = "/api/conversations";
 export const historyError = "대화를 불러오거나 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.";
 
-export type ChatSession = { key?: string; temporaryToken?: string };
+export type ChatSession = { key?: string; ownerTag?: string; temporaryToken?: string };
 
 function sessionHeaders(session?: ChatSession) {
   const headers = new Headers();
@@ -12,6 +12,12 @@ function sessionHeaders(session?: ChatSession) {
     headers.set("X-Temporary-Chat", session.temporaryToken);
   if (session?.key) headers.set("X-Chat-Session", session.key);
   return headers;
+}
+
+export const historyChanged = "chat-history-changed";
+
+function handleConflict(signal: AbortSignal) {
+  if (!signal.aborted) window.dispatchEvent(new Event(historyChanged));
 }
 
 function resetSession(): never {
@@ -37,7 +43,7 @@ async function requestHistory(
   }).catch(() => {
     throw new Error(historyError);
   });
-  if (response.status === 412 && !signal.aborted) resetSession();
+  if (response.status === 412) handleConflict(signal);
   const result = (await response.json().catch(() => null)) as Record<
     string,
     unknown
@@ -90,7 +96,9 @@ export async function loadHistory(signal: AbortSignal, identity?: ChatSession) {
     throw new Error(historyError);
   }
   signal.throwIfAborted();
-  if (identity?.key && identity.key !== response.sessionKey) resetSession();
+  const ownerTag = typeof response.ownerTag === "string" ? response.ownerTag : undefined;
+  if (identity?.key && identity.key !== response.sessionKey &&
+      (!identity.ownerTag || identity.ownerTag !== ownerTag)) resetSession();
   if (session !== "choice" && typeof response.sessionKey !== "string")
     throw new Error(historyError);
   const key =
@@ -98,6 +106,7 @@ export async function loadHistory(signal: AbortSignal, identity?: ChatSession) {
   return {
     conversations: asHistory(response.conversations),
     key,
+    ownerTag,
     agents,
     session,
   };
@@ -167,7 +176,7 @@ export async function sendHistoryMessage(
   }).catch(() => {
     throw new Error(historyError);
   });
-  if (response.status === 412 && !signal.aborted) resetSession();
+  if (response.status === 412) handleConflict(signal);
   if (
     response.body &&
     response.headers.get("content-type")?.startsWith("text/event-stream")

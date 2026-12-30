@@ -7,7 +7,7 @@ import { MessageList } from "./chat/MessageList";
 import { MessageInput } from "./chat/MessageInput";
 import { AgentSelector } from "./chat/AgentSelector";
 import { Welcome } from "./chat/Welcome";
-import { type ChatSession, consentToHistory, revokeHistoryConsent, deleteConversations, historyError, loadDocuments, loadHistory, mergeHistory, sendHistoryMessage, saveDocument } from "../lib/browser-chat-history";
+import { type ChatSession, consentToHistory, revokeHistoryConsent, deleteConversations, historyChanged, historyError, loadDocuments, loadHistory, mergeHistory, sendHistoryMessage, saveDocument } from "../lib/browser-chat-history";
 import type { AgentOption, Conversation, DocumentRef, Entry } from "../lib/chat-history";
 import { useDocuments } from "./use-documents";
 import { DocumentPanel } from "./document-panel";
@@ -65,7 +65,30 @@ export function Chat({ appName, logoPath }: ChatProps) {
   const historyRequest = useRef<AbortController | null>(null);
   const consentRequest = useRef<AbortController | null>(null);
 
-  const applyHistory = useCallback(({ conversations, agents, session, key }: Awaited<ReturnType<typeof loadHistory>>) => {
+  function discardConversations(deleted: Set<string>) {
+    for (const id of deleted) {
+      requests.current.get(id)?.abort();
+      requests.current.delete(id);
+    }
+    setHistory(items => items.filter(item => !deleted.has(item.id)));
+    setPendingConversations(items => items.filter(item => !deleted.has(item.id)));
+    removePanels(deleted);
+    if (selectedId.current && deleted.has(selectedId.current)) {
+      selectedId.current = null;
+      setActiveId(null);
+      setDraft(undefined);
+      setEditing(false);
+      setPreferredAgentId(undefined);
+    }
+  }
+
+  const reconcileDeleted = useEffectEvent((items: Conversation[]) => {
+    const remaining = new Set(items.map(item => item.id));
+    const deleted = new Set(history.map(item => item.id).filter(id => !remaining.has(id)));
+    if (deleted.size) discardConversations(deleted);
+  });
+
+  const applyHistory = useCallback(({ conversations, agents, session, key, ownerTag }: Awaited<ReturnType<typeof loadHistory>>) => {
     if (session === "choice") {
       for (const request of requests.current.values()) request.abort();
       requests.current.clear();
@@ -77,15 +100,15 @@ export function Chat({ appName, logoPath }: ChatProps) {
     } else {
       setHistory(current => mergeHistory(current, conversations));
     }
-    setIdentity(previous => previous.key === key ? previous : { ...previous, key });
+    setIdentity(previous => previous.key === key ? previous : { ...previous, key, ownerTag });
     setAgents(agents);
     setHistoryStatus(session === "choice" ? "choice" : "ready");
   }, []);
 
-  const refreshOpenDocument = useEffectEvent(async (items: Conversation[], signal: AbortSignal) => {
+  const refreshOpenDocument = useEffectEvent(async (items: Conversation[], signal: AbortSignal, key?: string) => {
     const item = items.find(entry => entry.id === activeId);
     if (view?.open && item?.hasDocuments && activeConversation?.updatedAt !== item.updatedAt) {
-      return mergeHistory(items, [await loadDocuments(item.id, signal, identity)]);
+      return mergeHistory(items, [await loadDocuments(item.id, signal, { ...identity, key })]);
     }
     return items;
   });
@@ -112,8 +135,9 @@ export function Chat({ appName, logoPath }: ChatProps) {
       try {
         const result = await loadHistory(controller.signal, identity);
         if (controller.signal.aborted || consentRequest.current) return;
-        const conversations = await refreshOpenDocument(result.conversations, controller.signal);
+        const conversations = await refreshOpenDocument(result.conversations, controller.signal, result.key);
         if (controller.signal.aborted || consentRequest.current) return;
+        if (identity.key && identity.key !== result.key) reconcileDeleted(conversations);
         applyHistory({ ...result, conversations });
       } catch {
         if (!controller.signal.aborted && !consentRequest.current) {
@@ -123,9 +147,11 @@ export function Chat({ appName, logoPath }: ChatProps) {
     }
 
     if (!identity.key || loadAttempt > 0) void refreshHistory();
+    window.addEventListener(historyChanged, refreshHistory);
     window.addEventListener("focus", refreshHistory);
     return () => {
       historyRequest.current?.abort();
+      window.removeEventListener(historyChanged, refreshHistory);
       window.removeEventListener("focus", refreshHistory);
     };
   }, [applyHistory, loadAttempt, identity]);
@@ -215,21 +241,7 @@ export function Chat({ appName, logoPath }: ChatProps) {
       const key = await deleteConversations(identity, ids);
       historyRequest.current?.abort();
       setIdentity({ ...identity, key });
-      const deleted = new Set(ids);
-      for (const id of deleted) {
-        requests.current.get(id)?.abort();
-        requests.current.delete(id);
-      }
-      setHistory(items => items.filter(item => !deleted.has(item.id)));
-      setPendingConversations(items => items.filter(item => !deleted.has(item.id)));
-      removePanels(deleted);
-      if (selectedId.current && deleted.has(selectedId.current)) {
-        selectedId.current = null;
-        setActiveId(null);
-        setDraft(undefined);
-        setEditing(false);
-        setPreferredAgentId(undefined);
-      }
+      discardConversations(new Set(ids));
       return true;
     } catch {
       window.alert("삭제 결과를 확인하지 못했습니다. 대화 목록을 새로고침해 주세요.");

@@ -12,7 +12,7 @@ export async function GET(request: NextRequest) {
     const agents = await getAgents();
     const session = readSession(request);
     const response = respond({
-      session: session?.session ?? "choice", sessionKey: session?.key,
+      session: session?.session ?? "choice", sessionKey: session?.key, ownerTag: session?.ownerTag,
       conversations: session ? listConversations(session.owner) : [], agents,
     });
     if (session?.session === "remembered") renewGuest(request, response, session.owner);
