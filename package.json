@@ -10,6 +10,7 @@
     "build": "next build",
     "start": "next start",
     "feedback:list": "node --experimental-strip-types scripts/list-feedback.mjs",
+    "feedback:retention": "node scripts/feedback-retention.mjs",
     "lint": "eslint .",
     "typecheck": "next typegen && tsc --noEmit",
     "test:documents": "node --test scripts/document-api.test.mjs",

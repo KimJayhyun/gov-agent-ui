@@ -81,6 +81,16 @@ npm run feedback:list
 SELECT id, created_at, category, content, status, status_changed_at FROM feedback ORDER BY id DESC LIMIT 50;
 ```
 
+### 완료 의견 보관 기간
+
+기본적으로 자동 삭제하지 않습니다. 보관 기간은 운영 정책에 따라 일수로 지정합니다. 예를 들어 완료 후 180일이 지난 의견의 건수를 확인하려면 다음 명령을 실행합니다.
+
+```bash
+npm run feedback:retention -- --db data/chat-local.sqlite3 --days 180
+```
+
+같은 명령 끝에 `--apply`를 추가하면 실행 시점에 조건을 충족하는 의견이 영구 삭제됩니다. 대상은 마지막 상태 변경 시각이 기록된 완료 의견뿐입니다. 접수·처리 중인 의견과 완료 시각을 모르는 이전 의견은 보존됩니다.
+
 ## agent-work ReAct 질문과 검색
 
 `agent-work`의 기본 ReAct 서버를 실행합니다. 로컬 구성은 해당 저장소의 `LOCAL.md`를 따릅니다. UI의 `.env.local`에 다음 값을 넣고 UI를 시작하면 새 대화에서 **CLABI Agent**가 기본으로 선택됩니다.

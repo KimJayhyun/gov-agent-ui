@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { ensureFeedbackSchema } from "../lib/server/feedback-schema.ts";
@@ -63,6 +67,33 @@ test("admin attempts are limited globally and by trusted client for a rolling mi
   for (let i = 0; i < 5; i++) assert.ok(takeFeedbackSlot(db, "login", null, 10));
   assert.equal(takeFeedbackSlot(db, "login", "b", 59999), false);
   assert.ok(takeFeedbackSlot(db, "login", "a", 60000));
+});
+
+test("retention previews by default and only removes old, dated completions on explicit apply", t => {
+  const dir = mkdtempSync(join(tmpdir(), "feedback-retention-"));
+  const path = join(dir, "test.sqlite");
+  const db = new DatabaseSync(path);
+  t.after(() => {
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  ensureFeedbackSchema(db);
+  db.exec(`
+    INSERT INTO feedback(category, content, status, status_changed_at) VALUES
+      ('기타','old','completed',datetime('now','-31 days')),
+      ('기타','recent','completed',datetime('now','-29 days')),
+      ('기타','unknown','completed',NULL),
+      ('기타','open','processing',datetime('now','-40 days')),
+      ('기타','new','received',NULL);
+  `);
+  const run = (...args) => execFileSync(process.execPath, [
+    "scripts/feedback-retention.mjs", "--db", path, "--days", "30", ...args,
+  ], { encoding: "utf8", stdio: "pipe" });
+  assert.match(run(), /미리보기.*1건/);
+  assert.equal(db.prepare("SELECT count(*) n FROM feedback").get().n, 5);
+  assert.match(run("--apply"), /삭제 1건/);
+  assert.deepEqual(db.prepare("SELECT content FROM feedback ORDER BY id").all().map(r => r.content),
+    ["recent", "unknown", "open", "new"]);
 });
 
 test("only known feedback statuses are accepted from the admin form", () => {
