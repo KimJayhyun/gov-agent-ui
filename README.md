@@ -28,7 +28,7 @@ npm ci --offline --cache ./package/npm-cache --no-audit --no-fund
 
 `http://localhost:3000`을 엽니다. 다른 UI 포트가 필요하면 `./start-local.sh --port 3001`을 사용합니다. 스크립트가 모의 서버용 포트를 자동으로 선택하고, 필요한 경우 Next.js 의존성을 설치합니다. Ctrl+C로 두 서버를 함께 종료할 수 있습니다.
 
-채팅 화면은 Next.js의 `/api/conversations`를 호출합니다. 통합 실행은 별도 DB `data/chat-local.sqlite3`를 사용하며 기존 브라우저 기록을 가져오지 않습니다. 통합 실행은 모의 서버 연결 설정을 전달하므로 `.env.local`을 만들 필요가 없습니다. 선택 메뉴에 **일반 안내**와 **문서 안내**가 나타납니다. 채팅창에 `/ask`를 보내면 되묻기를, `/fail`을 보내면 작업 실패를 확인할 수 있습니다.
+채팅 화면은 `/api/conversations`에서 대화 이력을 조회하고 `/api/chat`으로 메시지를 전송합니다. 통합 실행은 별도 DB `data/chat-local.sqlite3`를 사용합니다. 통합 실행은 모의 서버 연결 설정을 전달하므로 `.env.local`을 만들 필요가 없습니다. 선택 메뉴에 **일반 안내**와 **문서 안내**가 나타납니다. 채팅창에 `/ask`를 보내면 되묻기를, `/fail`을 보내면 작업 실패를 확인할 수 있습니다.
 
 ## agent-work ReAct 질문과 검색
 
@@ -51,7 +51,7 @@ REACT_AGENT_MODEL_ID=2
 
 `.env.example`을 참고해 `.env.local`에 내부망 에이전트의 `CLOVA_API_BASE_URL`, `CLOVA_API_KEY`, `CLOVA_AGENT_SLUG`를 설정하고 `./start-ui.sh`를 실행합니다.
 
-Next.js 서버는 [에이전트 목록 조회 API](https://alpha-docs.clovastudio-gov.com/api-reference/list_agents)에서 배포된 에이전트의 `name`과 `agent_slug`를 가져옵니다. 목록은 최대 30초 동안 캐시됩니다. CLABI Agent가 비활성화되어 있으면 `CLOVA_AGENT_SLUG`에 지정한 에이전트를 우선 선택합니다. 첫 메시지를 보내면 선택한 에이전트를 대화에 저장합니다. 에이전트 정보가 없는 이전 기록에는 기존 CLOVA 기본 에이전트를 사용합니다.
+Next.js 서버는 [에이전트 목록 조회 API](https://alpha-docs.clovastudio-gov.com/api-reference/list_agents)에서 배포된 에이전트의 `name`과 `agent_slug`를 가져옵니다. 목록은 최대 30초 동안 캐시됩니다. CLABI Agent가 비활성화되어 있으면 `CLOVA_AGENT_SLUG`에 지정한 에이전트를 우선 선택합니다. 첫 메시지를 보내면 선택한 에이전트를 대화에 저장합니다.
 
 목록 API 요청이 실패하면 설정 파일의 기본 에이전트와 `CLOVA_AGENTS`가 예비 목록으로 사용됩니다.
 
@@ -60,9 +60,21 @@ CLOVA_AGENT_SLUG=general
 CLOVA_AGENTS='[{"slug":"general","label":"일반 안내"},{"slug":"documents","label":"문서 안내"}]'
 ```
 
-대화 목록과 메시지는 Next.js 서버의 SQLite 파일 `data/chat.sqlite3`에 저장됩니다. `CHAT_DB_PATH`로 경로를 바꿀 수 있으며, 배포 시 쓰기 가능한 영구 저장소를 지정합니다. 기존 브라우저 저장 기록은 같은 주소에 다시 접속하면 SQLite로 가져옵니다.
+대화 목록과 메시지는 Next.js 서버의 SQLite 파일 `data/chat.sqlite3`에 저장됩니다. `CHAT_DB_PATH`로 경로를 바꿀 수 있으며, 배포 시 쓰기 가능한 영구 저장소를 지정합니다.
 
-현재 로그인 기능이 없어 기록은 브라우저 쿠키로 구분합니다. 같은 브라우저에서 새로고침하거나 UI 서버를 재시작한 뒤에도 기록이 남습니다. 쿠키를 지우거나 다른 브라우저로 접속하면 새 대화 목록으로 시작합니다. 에이전트 세션의 유효 기간은 내부망 에이전트가 관리합니다.
+로그인 없이 대화 기록을 이어서 볼 수 있습니다. 처음 접속할 때 **동의하고 저장**을 선택하면 브라우저에 1년짜리 쿠키를 발급합니다. 쿠키가 있는 동안 같은 브라우저에서 새로고침하거나 UI 서버를 재시작한 뒤에도 기록을 열 수 있습니다.
+
+**이번 방문만 이용**을 선택하면 페이지 메모리의 임시 ID로 채팅합니다. 새로고침하거나 페이지를 닫으면 해당 목록을 다시 열 수 없습니다. 마지막 목록 조회 또는 세션 확인에 성공한 대화·문서 요청 후 24시간이 지나면 임시 세션이 만료됩니다. 서버는 매일 한국 시간 새벽 3시에 만료된 세션의 대화, 메시지, 문서 버전을 함께 삭제합니다. 서버가 중단된 경우 SQLite를 다시 열 때 직전 새벽 3시 기준으로 정리합니다. 만료된 세션으로 요청하면 해당 세션은 즉시 삭제합니다. 에이전트 세션의 유효 기간은 내부망 에이전트가 관리합니다.
+
+SQLite의 `users.owner_id`는 기존 대화의 `owner_id`와 같습니다. `type`은 쿠키에 동의한 `guest` 또는 `temporary`이며, 생성·최근 활동·만료 시각은 Unix 밀리초로 저장합니다. 게스트의 대화 목록 조회, 메시지 전송, 문서 조회·저장 등 요청이 성공하면 쿠키와 DB 만료일을 그 시점부터 365일 뒤로 갱신합니다. 쿠키가 만료되거나 삭제되면 다시 동의를 요청합니다.
+
+매일 한국 시간 새벽 3시에 만료된 게스트의 사용자 정보, 대화, 메시지, 문서 버전을 함께 삭제합니다. 서버 중단 후 DB를 열 때도 직전 새벽 3시 기준으로 정리합니다.
+
+사이드바에서 대화 옆 **⋯ → 삭제**를 누르거나, **선택**을 눌러 여러 대화를 체크합니다. **전체 선택**으로 목록 전체를 선택할 수 있습니다. 삭제를 확인하면 선택한 대화, 메시지, 문서 버전이 SQLite에서 함께 삭제됩니다. 사용자와 쿠키 동의는 유지됩니다.
+
+사이드바 하단의 **쿠키 저장 동의 철회**를 확인하면 연결된 게스트 정보, 모든 대화, 메시지, 문서 버전을 SQLite에서 즉시 삭제합니다. 이 앱의 대화 쿠키를 삭제하고 동의 화면으로 돌아갑니다. 임시 이용 중에는 철회 버튼이 표시되지 않습니다.
+
+대화·문서 POST 및 DELETE 요청에는 목록 조회 시 받은 `sessionKey`를 `X-Chat-Session` 헤더로 전송합니다. `DELETE /api/conversations`에 `conversationIds` 배열을 보내면 새 세션 키를 반환합니다. 쿠키 변경, 임시 세션 만료, 대화 삭제 후에는 기존 키로 보낸 요청이 412로 거절되며 화면을 다시 불러옵니다.
 
 모의 에이전트만 개별 실행할 때는 `./start-test-agent.sh`를 사용합니다.
 
@@ -89,7 +101,7 @@ CLOVA_AGENTS='[{"slug":"general","label":"일반 안내"},{"slug":"documents","l
 
 ## 대화 스트리밍
 
-브라우저가 CLABI Agent에 대해 `POST /api/conversations`에 `operation: "send"`와 `Accept: text/event-stream`을 보내면 서버가 ReAct의 `message/stream`을 호출합니다. 서버는 SSE의 개별 문서 이벤트와 완료 Task의 문서 목록, 단일 JSON Task 응답을 처리합니다. SSE의 각 `data`는 JSON 객체입니다.
+브라우저가 CLABI Agent에 대해 `POST /api/chat`에 `Accept: text/event-stream`을 보내면 서버가 ReAct의 `message/stream`을 호출합니다. 서버는 SSE의 개별 문서 이벤트와 완료 Task의 문서 목록, 단일 JSON Task 응답을 처리합니다. SSE의 각 `data`는 JSON 객체입니다.
 
 - `statusUpdate`는 작업 상태와 메시지 조각을 전달합니다. 진행 설명이 있으면 `label`에 담습니다.
 - `artifactUpdate`는 `artifactId`별 Markdown 원문을 `text`에 담습니다. `append`가 참이면 이어 붙이고, 그 외에는 교체합니다. `lastChunk`는 해당 문서의 마지막 조각을 표시합니다.
@@ -97,37 +109,25 @@ CLOVA_AGENTS='[{"slug":"general","label":"일반 안내"},{"slug":"documents","l
 
 완료된 요청을 재전송하거나 스트리밍을 요청하지 않으면 기존 JSON 응답을 반환합니다. CLABI 스트리밍 요청에서는 문서와 별도인 채팅 답변을 이력에 저장합니다. 답변이 없거나 문서와 같으면 완료 문구만 저장합니다. 문서는 완료된 답변과 같은 트랜잭션에서 저장합니다.
 
-채팅 수식, 스트림 파서, 문서 병합 테스트는 `npm test`로 실행합니다. `npm run build` 후 `npm run test:documents`를 실행하면 임시 SQLite DB와 모의 CLABI 서버로 문서 저장, 버전 충돌, 재전송 및 만료 처리를 검증합니다.
+채팅 수식, 스트림 파서, 문서 병합 테스트는 `npm test`로 실행합니다. `npm run build` 후 `npm run test:documents`를 실행하면 임시 SQLite DB와 모의 CLABI 및 CLOVA 서버로 문서 저장, 버전 충돌, 재전송 및 만료 처리를 검증합니다.
 
-## 서버 API 직접 호출
+## 채팅 API
 
-두 서버가 실행 중이면 다음 요청으로 연동을 확인할 수 있습니다. CLOVA API 키는 서버 환경변수로만 읽습니다.
+`GET /api/conversations`에서 받은 `sessionKey`를 `X-Chat-Session`에 넣고, 같은 브라우저의 동의 쿠키 또는 임시 사용자의 `X-Temporary-Chat` 헤더를 함께 전송합니다. 다음은 CLABI Agent가 활성화된 경우의 요청 예시입니다.
 
-```bash
-curl -sS http://localhost:3000/api/chat \
-  -H 'Content-Type: application/json' \
-  --data '{"message":"안녕하세요"}'
+```http
+POST /api/chat
+Content-Type: application/json
+X-Chat-Session: <sessionKey>
+X-Temporary-Chat: <목록 조회에 사용한 임시 토큰>
+
+{"conversationId":"demo","turnId":"1-2-3-4","agentId":"agent-work:react","message":"안녕하세요"}
 ```
 
-## 채팅 API 계약
-
-`POST /api/chat`은 JSON 요청을 CLOVA A2A의 `SendMessage`로 전달합니다. 공통 타입은 [chat-contract.ts](lib/chat-contract.ts), 요청·응답 예제는 [chat-fixtures.ts](lib/chat-fixtures.ts)에 있습니다.
-
-- 첫 메시지와 새 대화는 `message`만 보냅니다. 같은 대화를 이어갈 때는 응답의 `contextId`도 보냅니다.
-- `input_required` 응답의 `text`는 사용자에게 보여줄 질문입니다. 그 질문에 답할 때만 `contextId`와 `taskId`를 함께 보냅니다.
-- `completed` 응답의 `text`는 최종 답변입니다. 실패 응답의 `text`는 화면에 표시할 오류 메시지입니다.
-
-| HTTP | `status` | 오류 `code` | 의미 |
-| --- | --- | --- | --- |
-| 200 | `completed` | — | 최종 답변 |
-| 200 | `input_required` | — | 에이전트가 추가 답변을 요청함 |
-| 200 | `error` | `task_failed` | 에이전트 작업 실패. 대화와 작업 ID가 포함됨 |
-| 400 | `error` | `invalid_request` | 잘못된 채팅 요청 |
-| 500 | `error` | `server_error` | Next.js 서버 설정 또는 처리 오류 |
-| 502 | `error` | `upstream_error` | CLOVA 호출 또는 응답 처리 실패 |
-| 504 | `error` | `timeout` | 연동 요청 시간 초과 |
-
-응답 본문의 `status`로 채팅 결과를 판단합니다. 에이전트 작업 실패는 HTTP 200에서도 발생합니다.
+- CLOVA Studio를 사용할 때는 목록에서 선택한 에이전트의 ID를 `agentId`로 보냅니다.
+- 같은 대화는 `conversationId`를 유지합니다. 새 질문마다 숫자 네 묶음을 하이픈으로 연결한 `turnId`를 생성하고 동일한 요청을 재시도할 때만 재사용합니다. 서버가 SQLite에서 이전 대화의 컨텍스트와 진행 중인 작업 ID를 조회합니다.
+- 문서에 이어 질문할 때는 `artifactId`와 `version`을 함께 보냅니다.
+- JSON 응답의 `conversation`에는 저장된 질문과 답변이 포함됩니다. 에이전트 오류는 `entries`에 기록되며, 요청 검증 또는 저장 실패 시 응답에 `error`가 포함됩니다.
 
 Next.js 서버는 CLOVA 요청을 최대 570초 기다립니다. 배포 환경에서 프록시나 서버의 요청 제한이 더 짧으면 그 제한이 먼저 적용됩니다.
 

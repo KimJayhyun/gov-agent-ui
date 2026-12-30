@@ -29,7 +29,6 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 export CHAT_DB_PATH=data/chat-local.sqlite3
-export DISABLE_LEGACY_IMPORT=1
 export CLOVA_API_KEY=test-key
 export CLOVA_AGENT_SLUG=test-agent
 export CLOVA_AGENTS='[]'

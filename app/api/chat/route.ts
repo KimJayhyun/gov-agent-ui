@@ -1,45 +1,105 @@
-import type { ChatRequest, ChatResponse } from "../../../lib/chat-contract";
-import { sendClovaMessage } from "../../../lib/server/clova-agent";
+import { reactId, type ChatUpdate } from "../../../lib/chat-stream";
+import { readSession, renewGuest } from "../../../lib/server/chat-session";
+import { type NextRequest, NextResponse } from "next/server";
+import { isHistoryId } from "../../../lib/chat-history";
+import { beginTurn, finishTurn } from "../../../lib/server/chat-history";
+import { getAgents, sendReactMessage } from "../../../lib/server/react-agent";
+import { CLOVA_TIMEOUT_MS, sendClovaMessage } from "../../../lib/server/clova-agent";
 
-const errorStatus = {
-  invalid_request: 400,
-  server_error: 500,
-  upstream_error: 502,
-  timeout: 504,
-  task_failed: 200,
-} satisfies Record<Extract<ChatResponse, { status: "error" }>["code"], number>;
+import { respond, storageError, conflict, documentRef } from "../../../lib/server/chat-http";
+export const runtime = "nodejs";
 
-const invalidRequest = {
-  status: "error",
-  code: "invalid_request",
-  text: "메시지 또는 대화 정보가 올바르지 않습니다.",
-} satisfies ChatResponse;
+const turnPattern = /^\d{1,10}(?:-\d{1,10}){3}$/;
 
-function isNonBlankString(value: unknown): value is string {
-  return typeof value === "string" && value.trim().length > 0;
-}
-
-function isChatRequest(value: unknown): value is ChatRequest {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return false;
-  }
-
-  const { message, contextId, taskId } = value as Record<string, unknown>;
-
-  return (
-    isNonBlankString(message) &&
-    (contextId === undefined || isNonBlankString(contextId)) &&
-    (taskId === undefined || (isNonBlankString(taskId) && isNonBlankString(contextId)))
-  );
-}
-
-export async function POST(request: Request) {
+export async function POST(request: NextRequest) {
   const input: unknown = await request.json().catch(() => undefined);
-  const reply = isChatRequest(input)
-    ? await sendClovaMessage(input, request.signal)
-    : invalidRequest;
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    return respond({ error: "요청이 올바르지 않습니다." }, 400);
+  }
+  const { conversationId, turnId, message, agentId, artifactId, version } = input as Record<string, unknown>;
+  try {
+    const expected = request.headers.get("X-Chat-Session");
+    const current = readSession(request, expected ?? "");
+    if (!current) {
+      return respond({ error: "대화 목록을 새로고침해 주세요." }, expected ? 412 : 401);
+    }
+    const { owner } = current;
+    const success = (response: NextResponse) =>
+      current.session === "remembered" ? renewGuest(request, response, owner) : response;
+    const document = documentRef(artifactId, version);
+    if ((artifactId !== undefined || version !== undefined) && !document) {
+      return respond({ error: "문서 정보가 올바르지 않습니다." }, 400);
+    }
+    if (!isHistoryId(conversationId) ||
+        typeof turnId !== "string" || !turnPattern.test(turnId) ||
+        typeof message !== "string" || !message.trim()) {
+      return respond({ error: "요청이 올바르지 않습니다." }, 400);
+    }
 
-  return Response.json(reply, {
-    status: reply.status === "error" ? errorStatus[reply.code] : 200,
-  });
+    const agents = await getAgents();
+    const agent = agentId === undefined ? agents[0] : agents.find(({ id }) => id === agentId);
+    if (!agent) return respond({ error: "사용 가능한 에이전트를 선택해 주세요." }, 400);
+    const turn = beginTurn(owner, current.key, {
+      id: conversationId, turn: turnId, message, agentId: agent.id, document,
+      timeoutMs: CLOVA_TIMEOUT_MS + 30_000,
+    });
+    if (turn.state === "changed") return respond({ error: conflict }, 412);
+    if (turn.state === "stale") return respond({ error: conflict }, 409);
+    if (turn.state === "agent_mismatch") return respond({ error: "다른 에이전트를 사용하려면 새 대화를 시작해 주세요." }, 409);
+    if (turn.state === "busy") return respond({ error: "이 대화에서 답변을 기다리는 중입니다." }, 409);
+    if (turn.state === "mismatch") return respond({ error: "이전 요청과 메시지가 일치하지 않습니다." }, 409);
+    if (turn.state === "completed") return success(respond({ conversation: turn.conversation }));
+
+    const { context, expiresAt } = turn;
+    const currentDocument = document && turn.markdown ? { ...document, text: turn.markdown } : undefined;
+    const chatRequest = context?.pendingTaskId
+      ? { message, contextId: context.contextId, taskId: context.pendingTaskId }
+      : { message, contextId: context?.contextId };
+    const run = async (signal: AbortSignal, emit?: (event: ChatUpdate) => void) => {
+      const reply = agent.id === reactId
+        ? await sendReactMessage(chatRequest, signal, CLOVA_TIMEOUT_MS, emit, currentDocument, turn.documentIds)
+        : await sendClovaMessage(chatRequest, signal, agent.id);
+      return finishTurn(owner, conversationId, turnId, expiresAt, reply, document);
+    };
+    const accept = request.headers.get("accept");
+    if (agent.id === reactId && accept?.includes("text/event-stream")) {
+      const abort = new AbortController();
+      const signal = AbortSignal.any([request.signal, abort.signal]);
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream({
+        async start(controller) {
+          const emit = (event: unknown) => {
+            if (signal.aborted) return;
+            const json = JSON.stringify(event);
+            controller.enqueue(encoder.encode(`data: ${json}\n\n`));
+          };
+          // Document generation can be silent for minutes between updates.
+          const heartbeat = setInterval(() => {
+            if (!signal.aborted) controller.enqueue(encoder.encode(": ping\n\n"));
+          }, 15_000);
+          try {
+            const conversation = await run(signal, emit);
+            emit(conversation ? { type: "done", conversation } : { type: "error", error: conflict });
+          } catch (error) {
+            console.error("Could not stream conversation", error);
+            emit({ type: "error", error: storageError });
+          } finally {
+            clearInterval(heartbeat);
+            if (!abort.signal.aborted) controller.close();
+          }
+        },
+        cancel() { abort.abort(); },
+      });
+      return success(new NextResponse(stream, { headers: {
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "private, no-store, no-transform",
+        "X-Accel-Buffering": "no",
+      } }));
+    }
+    const conversation = await run(request.signal);
+    return conversation ? success(respond({ conversation })) : respond({ error: conflict }, 409);
+  } catch (error) {
+    console.error("Could not save chat history", error);
+    return respond({ error: storageError }, 500);
+  }
 }

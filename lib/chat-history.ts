@@ -21,7 +21,7 @@ export type Conversation = {
   hasDocuments?: boolean;
   documents?: DocumentVersion[];
   id: string;
-  agentId?: string;
+  agentId: string;
   entries: [Entry, ...Entry[]];
   updatedAt: number;
   context?: ChatContext;
@@ -51,7 +51,7 @@ export function isConversation(value: unknown): value is Conversation {
   if (!value || typeof value !== "object") return false;
   const { id, agentId, entries, updatedAt, context, documents } = value as Partial<Conversation>;
   return isHistoryId(id) && typeof updatedAt === "number" &&
-    (agentId === undefined || (typeof agentId === "string" && agentId.length > 0)) &&
+    typeof agentId === "string" && agentId.length > 0 &&
     Number.isSafeInteger(updatedAt) && updatedAt >= 0 &&
     Array.isArray(entries) && entries.length > 0 && entries.every(isEntry) &&
     entries[0].kind === "user" &&

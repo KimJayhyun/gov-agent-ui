@@ -49,7 +49,14 @@ export function useDocuments(conversation: Conversation | undefined, activeId: s
       });
     });
   }
-  return { view, target, past, changeView, receiveDocument, finishDocuments };
+  function removePanels(ids: Set<string>) {
+    setPanels(current => {
+      const next = new Map(current);
+      for (const id of ids) next.delete(id);
+      return next;
+    });
+  }
+  return { view, target, past, changeView, receiveDocument, finishDocuments, removePanels };
 }
 
 export type DocumentView = NonNullable<ReturnType<typeof useDocuments>["view"]>;
