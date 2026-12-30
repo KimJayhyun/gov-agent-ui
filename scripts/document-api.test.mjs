@@ -313,6 +313,14 @@ test("CLABI document versions, isolation, retries and expired turns", { timeout:
     await post({ ...load, conversationId: "third" }, 404);
     await post(load);
     const revoke = { operation: "revokeConsent", consent: false };
+    const checkConsent = () => fetch(url, {
+      method: "POST",
+      headers: { cookie: owner, "Content-Type": "application/json", "X-Chat-Session": keys.get(owner) },
+      body: JSON.stringify({ operation: "checkConsent" }),
+    });
+    const active = await checkConsent();
+    assert.equal(active.headers.get("set-cookie"), null);
+    assert.deepEqual(await active.json(), { session: "remembered", ownerTag: tags.get(owner) });
     await post({ operation: "revokeConsent" }, 400);
     await post(revoke, 401, "");
     await post(revoke, 412, owner, { "X-Chat-Session": "stale" });
@@ -327,6 +335,9 @@ test("CLABI document versions, isolation, retries and expired turns", { timeout:
     });
     assert.equal(revoked.status, 200);
     assert.equal((await revoked.json()).revoked, true);
+    const ended = await checkConsent();
+    assert.deepEqual(await ended.json(), { session: "choice" });
+    assert.match(ended.headers.get("set-cookie"), /Expires=Thu, 01 Jan 1970/i);
     const cookies = revoked.headers.getSetCookie();
     assert.match(cookies.find(value => value.startsWith("gov-agent-history-consented=")), /Expires=Thu, 01 Jan 1970/i);
     for (const table of ["users", "conversations", "messages", "document_versions"]) {

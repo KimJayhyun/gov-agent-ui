@@ -226,13 +226,13 @@ function ChatScreen({ appName, logoPath, resetSession }: ChatProps & { resetSess
     const channel = new BroadcastChannel("gov-agent-history-consent");
     consentChannel.current = channel;
     channel.onmessage = event => {
-      if (event.data === "revoked") resetSession();
+      if (event.data?.type === "revoked" && event.data.ownerTag === identity.ownerTag) resetSession();
     };
     return () => {
       consentChannel.current = null;
       channel.close();
     };
-  }, [remembered, resetSession]);
+  }, [remembered, identity.ownerTag, resetSession]);
 
   async function revokeConsent() {
     if (clearing || !remembered || !window.confirm(
@@ -241,9 +241,14 @@ function ChatScreen({ appName, logoPath, resetSession }: ChatProps & { resetSess
     setClearing(true);
     historyRequest.current?.abort();
     try {
-      await revokeHistoryConsent(identity);
+      const result = await revokeHistoryConsent(identity);
+      if (result === "active") {
+        setClearing(false);
+        window.alert("저장 동의가 아직 유지되고 있습니다. 다시 철회해 주세요.");
+        return;
+      }
       for (const controller of requests.current.values()) controller.abort();
-      consentChannel.current?.postMessage("revoked");
+      consentChannel.current?.postMessage({ type: "revoked", ownerTag: identity.ownerTag });
       resetSession();
     } catch {
       setClearing(false);

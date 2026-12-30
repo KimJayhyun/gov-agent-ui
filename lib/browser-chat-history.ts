@@ -65,10 +65,19 @@ export async function consentToHistory(signal: AbortSignal) {
 }
 
 export async function revokeHistoryConsent(identity: ChatSession) {
-  const result = await requestHistory(new AbortController().signal, {
-    operation: "revokeConsent", consent: false,
-  }, identity);
-  if (result.revoked !== true) throw new Error(historyError);
+  try {
+    const result = await requestHistory(AbortSignal.timeout(10_000), {
+      operation: "revokeConsent", consent: false,
+    }, identity);
+    if (result.revoked === true) return "revoked";
+  } catch {
+    // Check the original session without retrying the destructive request.
+  }
+  const status = await requestHistory(AbortSignal.timeout(5_000), { operation: "checkConsent" }, identity);
+  if (status.session === "choice") return "ended";
+  if (status.session !== "remembered" || typeof status.ownerTag !== "string" || !identity.ownerTag)
+    throw new Error(historyError);
+  return status.ownerTag === identity.ownerTag ? "active" : "ended";
 }
 
 export async function deleteConversations(identity: ChatSession, conversationIds: string[], failedIds: string[]) {

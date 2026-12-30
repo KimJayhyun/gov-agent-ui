@@ -58,6 +58,12 @@ export async function POST(request: NextRequest) {
       return response;
     }
     const expected = request.headers.get("X-Chat-Session");
+    if (operation === "checkConsent" && expected && !request.headers.has("X-Temporary-Chat")) {
+      // A lost revoke response can leave the browser holding an invalid cookie.
+      const session = readSession(request);
+      if (!session) return forgetGuest(respond({ session: "choice" }));
+      return respond({ session: session.session, ownerTag: session.ownerTag });
+    }
     const current = readSession(request, expected ?? "");
     if (!current) {
       return respond({ error: "대화 목록을 새로고침해 주세요." }, expected ? 412 : 401);
