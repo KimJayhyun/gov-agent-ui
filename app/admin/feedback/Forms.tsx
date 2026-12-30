@@ -2,23 +2,52 @@
 
 import { useActionState, useState } from "react";
 import { feedbackStatuses, type FeedbackStatus } from "../../../lib/feedback-contract";
-import { login, updateStatus } from "./actions";
+import { login, logout, updateStatus } from "./actions";
+
+function useAdminAction(run: (data: FormData) => Promise<string | void>, failure: string) {
+  return useActionState(async (_: unknown, data: FormData) => {
+    try {
+      return { error: await run(data) || "", disconnected: false };
+    } catch {
+      return { error: failure, disconnected: true };
+    }
+  }, { error: "", disconnected: false });
+}
+
+function Notice({ error, disconnected }: { error: string; disconnected: boolean }) {
+  if (!error) return null;
+  return (
+    <span role="alert">
+      {error} {disconnected && <button type="button" onClick={() => window.location.reload()}>다시 조회</button>}
+    </span>
+  );
+}
+
+export function LogoutForm() {
+  const [notice, action, pending] = useAdminAction(logout, "로그아웃 결과를 확인하지 못했습니다.");
+  return (
+    <form action={action}>
+      <button disabled={pending}>로그아웃</button>
+      <Notice {...notice} />
+    </form>
+  );
+}
 
 export function LoginForm() {
-  const [error, action, pending] = useActionState(login, "");
+  const [notice, action, pending] = useAdminAction(login, "로그인 결과를 확인하지 못했습니다.");
   return (
     <form action={action}>
       <input name="password" type="password" aria-label="관리자 비밀번호" placeholder="관리자 비밀번호"
         autoComplete="current-password" required />
       <button disabled={pending}>로그인</button>
-      {error && <span role="alert">{error}</span>}
+      <Notice {...notice} />
     </form>
   );
 }
 
 export function StatusForm({ id, status }: { id: number; status: FeedbackStatus }) {
   const [selected, setSelected] = useState<string>(status);
-  const [error, action, pending] = useActionState(updateStatus, "");
+  const [notice, action, pending] = useAdminAction(updateStatus, "저장 결과를 확인하지 못했습니다. 현재 상태를 다시 조회해 주세요.");
   return (
     <form action={action}>
       <input type="hidden" name="id" value={id} />
@@ -27,8 +56,8 @@ export function StatusForm({ id, status }: { id: number; status: FeedbackStatus 
         disabled={pending} onChange={event => setSelected(event.target.value)}>
         {feedbackStatuses.map(value => <option key={value}>{value}</option>)}
       </select>
-      <button disabled={pending || selected === status}>{pending ? "저장 중…" : "저장"}</button>
-      {error && <span role="alert">{error}</span>}
+      <button disabled={pending || notice.disconnected || selected === status}>{pending ? "저장 중…" : "저장"}</button>
+      <Notice {...notice} />
     </form>
   );
 }

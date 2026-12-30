@@ -50,6 +50,10 @@ test("feedback submission and admin workflow", { timeout: 60000 }, async t => {
   const page = await context.newPage();
   const admin = await context.newPage();
   const row = admin.locator("article").first();
+  const loseResponse = async route => {
+    await route.fetch();
+    await route.abort();
+  };
   const login = async value => {
     await admin.fill("input[name=password]", value);
     await admin.click("form button");
@@ -96,5 +100,14 @@ test("feedback submission and admin workflow", { timeout: 60000 }, async t => {
     await stale.close();
     await login(password);
     await row.locator('[data-status="처리 중"]').waitFor();
+  });
+
+  await t.test("lost update response preserves the list and allows reloading the saved status", async () => {
+    await admin.route("**/admin/feedback", loseResponse, { times: 1 });
+    await change("완료");
+    await row.getByText(/저장 결과를 확인하지/).waitFor();
+    assert.equal(await row.locator("p").innerText(), "첫 줄\n둘째 줄");
+    await row.getByRole("button", { name: "다시 조회" }).click();
+    await row.locator('[data-status="완료"]').waitFor();
   });
 });

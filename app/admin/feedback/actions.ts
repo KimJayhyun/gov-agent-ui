@@ -5,7 +5,7 @@ import { isFeedbackStatus } from "../../../lib/feedback-contract";
 import { clearAdminSession, isAdmin, loginAdmin } from "../../../lib/server/feedback-admin";
 import { changeFeedbackStatus } from "../../../lib/server/feedback";
 
-export async function login(_: string, form: FormData) {
+export async function login(form: FormData) {
   const password = form.get("password");
   if (typeof password !== "string" || !(await loginAdmin(password))) {
     return "관리자 비밀번호를 확인해 주세요.";
@@ -17,7 +17,7 @@ export async function logout() {
   await clearAdminSession();
 }
 
-export async function updateStatus(_: string, form: FormData) {
+export async function updateStatus(form: FormData) {
   if (!(await isAdmin())) return "로그인이 만료되었습니다. 새로고침 후 다시 로그인해 주세요.";
   const id = Number(form.get("id"));
   const previous = form.get("previous");

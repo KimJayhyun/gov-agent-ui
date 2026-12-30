@@ -1,8 +1,7 @@
 import Link from "next/link";
 import { adminConfigured, isAdmin } from "../../../lib/server/feedback-admin";
 import { listUserFeedback, pageSize } from "../../../lib/server/feedback";
-import { logout } from "./actions";
-import { LoginForm, StatusForm } from "./Forms";
+import { LoginForm, LogoutForm, StatusForm } from "./Forms";
 import styles from "./admin.module.css";
 
 export const metadata = { title: "사용자 의견 관리", robots: { index: false } };
@@ -16,7 +15,7 @@ export default async function AdminFeedback({ searchParams }: PageProps<"/admin/
     <main className={styles.page}>
       <header>
         <h1>사용자 의견 관리</h1>
-        {authorized && <form action={logout}><button>로그아웃</button></form>}
+        {authorized && <LogoutForm />}
       </header>
       {!adminConfigured() ? (
         <p>서버에 관리자 비밀번호가 설정되지 않았습니다.</p>
