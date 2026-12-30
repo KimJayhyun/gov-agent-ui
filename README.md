@@ -45,6 +45,8 @@ npm ci --offline --cache ./package/npm-cache --no-audit --no-fund
 
 ## 사용자 의견 확인
 
+의견 스키마 변경은 `feedback_migrations`에 버전별로 기록합니다. 구버전으로 되돌린 후 두 테이블이 공존하면 접수 번호 충돌을 피하기 위해 `feedback`만 사용하고 `user_requests`는 원본 그대로 보존합니다. 이 경우 이전 테이블에 별도로 접수된 의견이 있는지 확인합니다.
+
 의견 접수와 관리자 기능을 검증할 때는 `npm run build` 후 `npm run test:feedback`을 실행합니다. Chrome 또는 `CHROME_PATH`에 지정된 브라우저와 임시 DB, 테스트 전용 비밀번호를 사용합니다.
 
 기존 주소 `/requests`와 `/admin/requests`는 새 주소로 이동합니다. 업데이트 후 서버가 DB를 처음 열 때 `user_requests` 테이블을 `feedback`으로 변경합니다. 기존 접수 번호, 내용, 시각과 처리 상태는 유지됩니다. 관리자 로그인 쿠키 경로가 변경되어 처음 한 번은 다시 로그인해야 합니다.

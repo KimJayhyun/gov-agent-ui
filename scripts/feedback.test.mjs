@@ -18,11 +18,37 @@ test("feedback migration preserves records, status, submission keys and numberin
   const original = db.prepare("SELECT * FROM user_requests").get();
   ensureFeedbackSchema(db);
   ensureFeedbackSchema(db);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM feedback_migrations").get().n, 1);
   assert.deepEqual(db.prepare("SELECT * FROM feedback").get(), original);
   assert.equal(db.prepare("PRAGMA table_info(user_requests)").all().length, 0);
   const insert = db.prepare("INSERT INTO feedback(submission_key) VALUES (?)");
   assert.throws(() => insert.run("original"), /UNIQUE/);
   assert.equal(insert.run("new").lastInsertRowid, 43);
+});
+
+test("feedback migrations keep chat schema versions separate and roll back with initialization", t => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec("PRAGMA user_version = 9; BEGIN IMMEDIATE");
+  ensureFeedbackSchema(db);
+  db.exec("ROLLBACK");
+  assert.equal(db.prepare("PRAGMA table_info(feedback_migrations)").all().length, 0);
+  ensureFeedbackSchema(db);
+  assert.equal(db.prepare("PRAGMA user_version").get().user_version, 9);
+});
+
+test("coexisting receipt tables stay intact when both contain the same ID", t => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec(`
+    CREATE TABLE user_requests(id INTEGER PRIMARY KEY, content TEXT);
+    CREATE TABLE feedback(id INTEGER PRIMARY KEY, content TEXT);
+    INSERT INTO user_requests VALUES(1, 'legacy');
+    INSERT INTO feedback VALUES(1, 'current');
+  `);
+  ensureFeedbackSchema(db);
+  assert.equal(db.prepare("SELECT content FROM user_requests").get().content, "legacy");
+  assert.equal(db.prepare("SELECT content FROM feedback").get().content, "current");
 });
 
 test("only known feedback statuses are accepted from the admin form", () => {
