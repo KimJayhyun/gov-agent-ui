@@ -340,23 +340,6 @@ function addMessage(db: DatabaseSync, owner: string, conversationId: string, ent
   `).run(owner, conversationId, entry.id, entry.kind, entry.text, reference);
 }
 
-export function importConversations(owner: string, records: Conversation[], defaultAgentId?: string) {
-  transaction((db) => {
-    if (activeGuest(owner)?.history_key !== null) return;
-    const insert = db.prepare(`
-      INSERT INTO conversations (owner_id, id, updated_at, context_id, pending_task_id, agent_id)
-      VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (owner_id, id) DO NOTHING
-    `);
-    for (const { id, entries, context, updatedAt } of records) {
-      const result = insert.run(
-        owner, id, updatedAt, context?.contextId ?? null, context?.pendingTaskId ?? null, defaultAgentId ?? null,
-      );
-      if (result.changes === 0) continue;
-      for (const entry of entries) addMessage(db, owner, id, entry);
-    }
-  });
-}
-
 function readDocuments(db: DatabaseSync, owner: string, id: string) {
   return db.prepare(`SELECT artifact_id AS artifactId, version, json_quote(text) AS text, source,
     created_at AS createdAt FROM document_versions WHERE owner_id = ? AND conversation_id = ?

@@ -2,7 +2,6 @@ import { reactId, readEvents, type ChatUpdate } from "./chat-stream";
 import { isAgentOption, isConversation, type Conversation, type DocumentRef } from "./chat-history";
 
 const endpoint = "/api/conversations";
-const legacyPrefix = "gov-agent:conversation:v1:";
 export const historyError = "대화를 불러오거나 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.";
 
 export type ChatSession = { key?: string; temporaryToken?: string };
@@ -56,31 +55,6 @@ async function requestHistory(
   return result;
 }
 
-function readLegacyHistory() {
-  const records: { key: string; value: string; conversation: Conversation }[] = [];
-  try {
-    const storage = window.localStorage;
-    for (let index = 0; index < storage.length; index++) {
-      const key = storage.key(index);
-      if (!key?.startsWith(legacyPrefix)) continue;
-      const value = storage.getItem(key);
-      if (value === null) continue;
-
-      try {
-        const conversation: unknown = JSON.parse(value);
-        if (isConversation(conversation) && conversation.id === key.slice(legacyPrefix.length)) {
-          records.push({ key, value, conversation });
-        }
-      } catch {
-        // Skip individual legacy records that cannot be read.
-      }
-    }
-  } catch {
-    // New conversations can still be stored by the server.
-  }
-  return records;
-}
-
 function asHistory(value: unknown): Conversation[] {
   if (Array.isArray(value) && value.every(isConversation)) return value;
   throw new Error(historyError);
@@ -100,13 +74,6 @@ export async function revokeHistoryConsent(identity: ChatSession) {
 export async function deleteConversations(identity: ChatSession, conversationIds: string[]) {
   const result = await requestHistory(new AbortController().signal, { conversationIds }, identity, "DELETE");
   if (typeof result.sessionKey !== "string") throw new Error(historyError);
-  if (!identity.temporaryToken) {
-    try {
-      for (const id of conversationIds) window.localStorage.removeItem(legacyPrefix + id);
-    } catch {
-      // The server also disables legacy imports after deletion.
-    }
-  }
   return result.sessionKey;
 }
 
@@ -128,7 +95,8 @@ export async function loadHistory(signal: AbortSignal, identity?: ChatSession) {
     throw new Error(historyError);
   const key =
     typeof response.sessionKey === "string" ? response.sessionKey : undefined;
-  const catalog = {
+  return {
+    conversations: asHistory(response.conversations),
     key,
     agents,
     session,
@@ -137,53 +105,6 @@ export async function loadHistory(signal: AbortSignal, identity?: ChatSession) {
     legacyAgentId:
       typeof legacyAgentId === "string" ? legacyAgentId : undefined,
   };
-  const list = asHistory(response.conversations);
-  const legacy = response.allowLegacyImport === true ? readLegacyHistory() : [];
-  if (legacy.length === 0) return { conversations: list, ...catalog };
-
-  const saved = asHistory(
-    (
-      await requestHistory(
-        signal,
-        {
-          operation: "import",
-          conversations: legacy.map(({ conversation }) => conversation),
-        },
-        { key },
-      )
-    ).conversations,
-  );
-  const byId = new Map(saved.map((item) => [item.id, item]));
-  try {
-    for (const { key, value, conversation } of legacy) {
-      // A conflicting SQLite row may have been skipped during import.
-      const copy = byId.get(conversation.id);
-      if (
-        !copy ||
-        copy.updatedAt !== conversation.updatedAt ||
-        (conversation.agentId !== undefined &&
-          copy.agentId !== conversation.agentId) ||
-        copy.context?.contextId !== conversation.context?.contextId ||
-        copy.context?.pendingTaskId !== conversation.context?.pendingTaskId ||
-        copy.entries.length !== conversation.entries.length ||
-        !copy.entries.every(({ id, kind, text }, index) => {
-          const original = conversation.entries[index];
-          return (
-            id === original.id &&
-            kind === original.kind &&
-            text === original.text
-          );
-        })
-      )
-        continue;
-      if (window.localStorage.getItem(key) === value) {
-        window.localStorage.removeItem(key);
-      }
-    }
-  } catch {
-    // Importing the same conversation again does not replace the SQLite copy.
-  }
-  return { conversations: saved, ...catalog };
 }
 
 export async function loadDocuments(

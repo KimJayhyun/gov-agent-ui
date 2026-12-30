@@ -214,7 +214,6 @@ test("CLABI document versions, isolation, retries and expired turns", { timeout:
   const temporarySession = await temporary.json();
   temporaryHeaders["X-Chat-Session"] = temporarySession.sessionKey;
   assert.equal(temporarySession.session, "temporary");
-  assert.equal(temporarySession.allowLegacyImport, false);
   assert.deepEqual(temporarySession.conversations, []);
   await post(load, 404, owner, temporaryHeaders);
   assert.equal((await post({ ...send, message: "임시 대화" }, 200, "", temporaryHeaders)).entries[0].text, "임시 대화");
@@ -258,7 +257,6 @@ test("CLABI document versions, isolation, retries and expired turns", { timeout:
     await post(send, 412);
     const afterClear = await (await fetch(url, { headers: { cookie: owner } })).json();
     assert.equal(afterClear.session, "remembered");
-    assert.equal(afterClear.allowLegacyImport, false);
     assert.deepEqual(afterClear.conversations, []);
     assert.notEqual(afterClear.sessionKey, keys.get(owner));
     assert.equal(afterClear.sessionKey, deletion.sessionKey);

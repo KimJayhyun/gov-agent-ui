@@ -1,8 +1,8 @@
 import { reactId, type ChatUpdate } from "../../../lib/chat-stream";
 import { forgetGuest, readSession, rememberSession, renewGuest } from "../../../lib/server/chat-session";
 import { type NextRequest, NextResponse } from "next/server";
-import { isConversation, isHistoryId } from "../../../lib/chat-history";
-import { revokeGuest, deleteConversations, loadDocumentConversation, beginTurn, finishTurn, saveDocument, importConversations, listConversations } from "../../../lib/server/chat-history";
+import { isHistoryId } from "../../../lib/chat-history";
+import { revokeGuest, deleteConversations, loadDocumentConversation, beginTurn, finishTurn, saveDocument, listConversations } from "../../../lib/server/chat-history";
 import { getAgents, sendReactMessage } from "../../../lib/server/react-agent";
 import { CLOVA_TIMEOUT_MS, getDefaultClovaAgentId, sendClovaMessage } from "../../../lib/server/clova-agent";
 
@@ -26,7 +26,6 @@ export async function GET(request: NextRequest) {
     const session = readSession(request);
     const response = respond({
       session: session?.session ?? "choice", sessionKey: session?.key,
-      allowLegacyImport: session?.allowImport === true && process.env.DISABLE_LEGACY_IMPORT !== "1",
       conversations: session ? listConversations(session.owner) : [], agents,
       defaultAgentId: agents[0]?.id, legacyAgentId: legacyAgentId(agents),
     });
@@ -62,7 +61,7 @@ export async function POST(request: NextRequest) {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     return respond({ error: "요청이 올바르지 않습니다." }, 400);
   }
-  const { operation, consent, conversations, conversationId, turnId, message, agentId, artifactId, version, text, restoreVersion } = input as Record<string, unknown>;
+  const { operation, consent, conversationId, turnId, message, agentId, artifactId, version, text, restoreVersion } = input as Record<string, unknown>;
   try {
     if (operation === "consent" && consent === true &&
         request.headers.get("content-type")?.split(";")[0].trim() === "application/json") {
@@ -104,12 +103,6 @@ export async function POST(request: NextRequest) {
       }
       const conversation = saveDocument(owner, conversationId, document, change);
       return conversation ? success(respond({ conversation })) : respond({ error: conflict }, 409);
-    }
-
-    if (operation === "import" && current.allowImport && process.env.DISABLE_LEGACY_IMPORT !== "1" && Array.isArray(conversations) && conversations.every(isConversation)) {
-      const defaultAgentId = legacyAgentId(await getAgents());
-      importConversations(owner, conversations, defaultAgentId);
-      return success(respond({ conversations: listConversations(owner) }));
     }
 
     if (operation !== "send" || !isHistoryId(conversationId) ||
