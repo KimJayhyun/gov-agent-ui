@@ -127,4 +127,14 @@ test("feedback submission and admin workflow", { timeout: 60000 }, async t => {
     await page.locator("div[role=status]").waitFor();
     assert.equal(db.prepare("SELECT count(*) AS n FROM feedback WHERE content = '재시도'").get().n, 2);
   });
+
+  await t.test("NUL is rejected and legacy feedback remains readable", async () => {
+    await page.goto("/feedback");
+    await page.fill("#content", "앞\0뒤");
+    await page.click("form button");
+    await page.getByText(/표시할 수 없는/).waitFor();
+    db.prepare("INSERT INTO feedback(category, content) VALUES ('기타', ?)").run("앞\0뒤");
+    await admin.reload();
+    assert.equal(await row.locator("p").innerText(), "앞�뒤");
+  });
 });

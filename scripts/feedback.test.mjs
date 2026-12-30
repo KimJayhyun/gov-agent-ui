@@ -40,6 +40,7 @@ function parse(category, content) {
 test("feedback validation rejects unexpected categories, blank text and oversized submissions", () => {
   assert.ok(parse("unknown", "내용").error);
   assert.ok(parse("기타", " \t\n").error);
+  assert.ok(parse("기타", "앞\0뒤").error);
   assert.ok(parse("오류 신고", "가".repeat(feedbackLimit + 1)).error);
 });
 

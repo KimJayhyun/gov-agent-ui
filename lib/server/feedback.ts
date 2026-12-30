@@ -27,10 +27,14 @@ export const pageSize = 20;
 
 export function listUserFeedback(page: number) {
   const rows = getDatabase().prepare(`
-    SELECT id, category, content, datetime(created_at, '+9 hours') AS createdAt, status
+    SELECT id, category, json_quote(content) AS content, datetime(created_at, '+9 hours') AS createdAt, status
     FROM feedback ORDER BY id DESC LIMIT ? OFFSET ?
   `).all(pageSize + 1, (page - 1) * pageSize) as FeedbackRow[];
-  return { feedback: rows.slice(0, pageSize), hasNext: rows.length > pageSize };
+  // SQLite text reads in Node truncate legacy content at NUL. Decode after reading.
+  const feedback = rows.slice(0, pageSize).map(row => ({
+    ...row, content: (JSON.parse(row.content) as string).replaceAll("\0", "�"),
+  }));
+  return { feedback, hasNext: rows.length > pageSize };
 }
 
 export function changeFeedbackStatus(id: number, previous: FeedbackStatus, status: FeedbackStatus) {

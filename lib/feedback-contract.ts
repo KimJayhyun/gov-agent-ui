@@ -12,6 +12,9 @@ export function parseFeedback(data: FormData) {
   const raw = data.get("content");
   const content = typeof raw === "string" ? raw.replace(/\r\n/g, "\n").trim() : "";
   if (!category) return { error: "의견 유형을 선택해 주세요." } as const;
+  if (content.includes("\0")) {
+    return { error: "의견에 표시할 수 없는 문자가 있습니다. 해당 부분을 지우고 다시 입력해 주세요." } as const;
+  }
   if (!content || content.length > feedbackLimit) {
     return { error: `의견 내용을 1~${feedbackLimit.toLocaleString("ko-KR")}자로 입력해 주세요.` } as const;
   }

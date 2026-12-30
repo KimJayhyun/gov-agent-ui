@@ -9,13 +9,13 @@ try {
   const columns = db.prepare(`PRAGMA table_info(${table})`).all();
   const status = columns.some(column => column.name === "status") ? "status" : "'접수'";
   const rows = columns.length ? db.prepare(`
-    SELECT id, datetime(created_at, '+9 hours') AS created_kst, category, content, ${status} AS status
+    SELECT id, datetime(created_at, '+9 hours') AS created_kst, category, json_quote(content) AS content, ${status} AS status
     FROM ${table} ORDER BY id DESC LIMIT 50
   `).all() : [];
   console.log(`${path} · 최근 의견 ${rows.length}건 (한국 시간)`);
   for (const row of rows) {
     console.log(`\n#${row.id}  ${row.created_kst}  ${row.category}  [${row.status}]`);
-    console.log(JSON.stringify(row.content));
+    console.log(row.content);
   }
 } finally {
   db.close();
