@@ -20,12 +20,6 @@ function handleConflict(signal: AbortSignal) {
   if (!signal.aborted) window.dispatchEvent(new Event(historyChanged));
 }
 
-function resetSession(): never {
-  // Discard drafts, document panels and pending streams together.
-  window.location.reload();
-  throw new Error(historyError);
-}
-
 async function requestHistory(
   signal: AbortSignal,
   body?: unknown,
@@ -97,8 +91,6 @@ export async function loadHistory(signal: AbortSignal, identity?: ChatSession) {
   }
   signal.throwIfAborted();
   const ownerTag = typeof response.ownerTag === "string" ? response.ownerTag : undefined;
-  if (identity?.key && identity.key !== response.sessionKey &&
-      (!identity.ownerTag || identity.ownerTag !== ownerTag)) resetSession();
   if (session !== "choice" && typeof response.sessionKey !== "string")
     throw new Error(historyError);
   const key =

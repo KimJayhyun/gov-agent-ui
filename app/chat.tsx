@@ -15,7 +15,14 @@ import styles from "./chat.module.css";
 
 type ChatProps = { appName: string; logoPath: string };
 
-export function Chat({ appName, logoPath }: ChatProps) {
+export function Chat(props: ChatProps) {
+  // Remount the whole session, including document editors, without navigating.
+  const [generation, setGeneration] = useState(0);
+  const resetSession = useCallback(() => setGeneration(current => current + 1), []);
+  return <ChatScreen key={generation} {...props} resetSession={resetSession} />;
+}
+
+function ChatScreen({ appName, logoPath, resetSession }: ChatProps & { resetSession: () => void }) {
   // null is the shared draft for the new conversation screen in this tab.
   const [drafts, setDrafts] = useState(() => new Map<string | null, string>());
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -145,6 +152,11 @@ export function Chat({ appName, logoPath }: ChatProps) {
       try {
         const result = await loadHistory(controller.signal, identity);
         if (controller.signal.aborted || consentRequest.current) return;
+        if (identity.key && identity.key !== result.key &&
+            (!identity.ownerTag || identity.ownerTag !== result.ownerTag)) {
+          resetSession();
+          return;
+        }
         const conversations = await refreshOpenDocument(result.conversations, controller.signal, result.key);
         if (controller.signal.aborted || consentRequest.current) return;
         if (identity.key && identity.key !== result.key) reconcileDeleted(conversations);
@@ -164,7 +176,7 @@ export function Chat({ appName, logoPath }: ChatProps) {
       window.removeEventListener(historyChanged, refreshHistory);
       window.removeEventListener("focus", refreshHistory);
     };
-  }, [applyHistory, loadAttempt, identity]);
+  }, [applyHistory, loadAttempt, identity, resetSession]);
 
   async function rememberHistory() {
     if (consentRequest.current) return;
@@ -214,13 +226,13 @@ export function Chat({ appName, logoPath }: ChatProps) {
     const channel = new BroadcastChannel("gov-agent-history-consent");
     consentChannel.current = channel;
     channel.onmessage = event => {
-      if (event.data === "revoked") window.location.reload();
+      if (event.data === "revoked") resetSession();
     };
     return () => {
       consentChannel.current = null;
       channel.close();
     };
-  }, [remembered]);
+  }, [remembered, resetSession]);
 
   async function revokeConsent() {
     if (clearing || !remembered || !window.confirm(
@@ -232,7 +244,7 @@ export function Chat({ appName, logoPath }: ChatProps) {
       await revokeHistoryConsent(identity);
       for (const controller of requests.current.values()) controller.abort();
       consentChannel.current?.postMessage("revoked");
-      window.location.reload();
+      resetSession();
     } catch {
       setClearing(false);
       window.alert("동의 철회 결과를 확인하지 못했습니다. 새로고침 후 다시 확인해 주세요.");
