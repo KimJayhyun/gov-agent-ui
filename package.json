@@ -12,6 +12,7 @@
     "lint": "eslint .",
     "typecheck": "next typegen && tsc --noEmit",
     "test:documents": "node --test scripts/document-api.test.mjs",
+    "test:qa": "node scripts/chat-qa.mjs",
     "test": "node --experimental-strip-types --test scripts/answer-math.test.mjs scripts/test-chat-stream.mjs"
   },
   "dependencies": {
@@ -35,6 +36,7 @@
     "eslint-config-next": "^16.4.6",
     "micromark-extension-math": "^3.1.0",
     "micromark-util-types": "^2.0.3",
+    "playwright-core": "^1.66.1",
     "remark-parse": "^11.0.0",
     "typescript": "^5.9.3",
     "unified": "^11.0.5"

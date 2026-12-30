@@ -1,4 +1,5 @@
 /node_modules/
+/tc/results.json
 /package/
 /data/
 /.next/
