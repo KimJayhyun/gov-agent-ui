@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>대화 기록 · 수동 테스트</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fa;color:#162940;font:15px/1.65 "Malgun Gothic",sans-serif;word-break:keep-all;overflow-wrap:anywhere}
+main{max-width:1100px;margin:auto;padding:32px 20px 80px}header,.bar,.actions,nav{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+header,.bar{justify-content:space-between}h1{font-size:clamp(23px,4vw,32px);letter-spacing:-1px;margin:3px 0}small,.id{font:bold 13px monospace;letter-spacing:1px;color:#17685f}
+button,select,input,textarea,label{font:inherit;color:inherit;background:white;border:1px solid #cbd6e2;border-radius:8px;padding:7px 12px;max-width:100%}
+button,select,label{cursor:pointer;font-size:14px}button:hover,label:hover{border-color:#137569}button[aria-pressed=true]{background:#174b54;color:white;border-color:#174b54}
+.summary{background:#142e49;color:white;border-radius:16px;padding:20px 24px;margin:20px 0 10px}
+progress{width:100%;height:12px;accent-color:#47d7b4;margin:12px 0}#counts{color:#d9e9ff;font-size:14px}
+details,article{background:white;border:1px solid #dbe3ed;border-radius:13px;padding:16px 22px;margin:12px 0}summary{cursor:pointer;font-weight:bold}
+nav{margin:22px 0 12px}#filters input{flex:1;min-width:130px}article{padding:21px 24px}article[data-state="통과"]{border-left:5px solid #178475}article[data-state="실패"]{border-left:5px solid #c63747}
+h2{font-size:19px;margin:4px 0}h3{font-size:14px;margin:0 0 4px;color:#475a71}p,ol{margin:6px 0}ol{padding-left:22px}li+li{margin-top:6px}
+.grid{display:grid;grid-template-columns:1.4fr 1fr;gap:22px;margin:16px 0}.expected{background:#ebf7f3;border-radius:10px;padding:14px 17px}.expected h3{color:#086659}
+.muted{font-size:14px;color:#536782}.warn{color:#a44712}textarea{width:100%;display:block;resize:vertical;font-size:14px}#notice{margin-top:8px}
+@media(max-width:700px){.grid{grid-template-columns:1fr;gap:10px}main{padding:16px 10px}article{padding:15px}button,label{padding:6px 9px}}
+@media print{nav,.actions,#filters,#notice{display:none}article{break-inside:avoid}textarea{height:auto;field-sizing:content}main{padding:0}body,.summary,#counts{color:black;background:white}}
+</style>
+<main>
+<header><div><small>GOV AGENT UI　/　QA</small><h1>대화 기록과 쿠키 테스트</h1></div>
+<div class="actions"><button id="save">결과 내보내기</button><label>불러오기<input id="file" type="file" accept=".json" hidden></label><button id="reset">초기화</button></div></header>
+<section class="summary"><div class="bar"><strong id="total"></strong><b id="percent"></b></div>
+<progress aria-label="판정 진행률"></progress><div id="counts"></div></section>
+<details open><summary>시작 전 확인 사항</summary>
+<p>전용 테스트 DB와 별도 Chrome 프로필을 사용하세요. 삭제와 철회는 실제로 기록을 지웁니다. 이 파일은 앱과 별도로 열고 테스트할 앱은 다른 탭에 띄우세요.</p>
+<p>먼저 ‘동의와 세션’부터 진행하세요. 각 카드의 준비 조건을 확인하고 실행 후 결과를 선택하세요. 고급 환경이 없으면 보류하고 이유를 남기세요. 진행률에는 통과와 실패만 포함됩니다.</p>
+<div class="muted">판정과 메모는 이 HTML을 연 브라우저에만 저장합니다. 파일 이동이나 브라우저 데이터 삭제 전 JSON을 내보내세요. 실제 쿠키 값, 개인정보, 문서 원문은 기록하지 마세요.</div></details>
+<div id="notice" class="muted" role="status"></div>
+<nav aria-label="테스트 그룹"></nav>
+<div class="actions" id="filters"><input type="search" placeholder="번호, 제목, 키워드 검색" aria-label="검색"><select id="status" aria-label="판정 필터"></select><span id="shown" class="muted"></span></div>
+<section id="list"></section>
+</main>
+<script>
+const cases=[
+  [
+    "TC-01",
+    "동의와 세션",
+    "첫 방문과 저장 동의",
+    "사이트 데이터가 없는 테스트 프로필",
+    "앱에 접속한다. / 동의하고 저장을 누른다. / 개발자 도구의 Application → Cookies에서 현재 사이트를 확인한다.",
+    "선택 전에는 기록 쿠키가 없다. 동의 후 gov-agent-history-consented 쿠키에 UUID가 하나 생기며 HttpOnly, SameSite Strict가 적용된다. HTTPS 환경에서는 Secure도 확인한다."
+  ],
+  [
+    "TC-02",
+    "동의와 세션",
+    "저장 기록 다시 열기",
+    "저장 동의 완료",
+    "새 대화에서 “기록 확인 A”를 보내고 응답을 기다린다. / 페이지를 새로고침하고 탭을 닫았다가 같은 프로필로 다시 접속한다.",
+    "재동의 없이 목록과 질문, 답변이 다시 열린다. 메시지가 중복되지 않는다."
+  ],
+  [
+    "TC-03",
+    "동의와 세션",
+    "마지막 활동 기준 365일 갱신",
+    "저장 동의 완료, 개발자 도구 열기",
+    "쿠키 만료 시각을 기록한다. / 1분 후 새로고침하고 만료 시각을 비교한다. / Network에서 conversations 조회 응답의 Set-Cookie를 확인한다.",
+    "UUID가 유지되고 만료 시각이 뒤로 이동한다. Max-Age는 31536000초다. 쿠키 값은 메모에 복사하지 않는다."
+  ],
+  [
+    "TC-04",
+    "동의와 세션",
+    "다른 사용자와 기록 격리",
+    "일반 창 A와 별도의 시크릿 창 B",
+    "A에서 “A 전용”을 전송한다. / B에서 저장에 동의하고 “B 전용”을 전송한다. / 양쪽을 새로고침한다.",
+    "각 창에는 자기 기록만 보인다. 같은 시크릿 창의 탭 두 개는 격리 테스트에 사용하지 않는다."
+  ],
+  [
+    "TC-05",
+    "동의와 세션",
+    "이번 방문만 이용",
+    "새 테스트 프로필",
+    "이번 방문만 이용을 선택한다. / 질문을 보내고 목록을 확인한다. / 새로고침한 뒤 다시 이번 방문만 이용을 선택한다.",
+    "기록 쿠키가 생성되지 않는다. 새로고침 시 선택 화면이 나오며 이전 임시 대화는 열리지 않는다. DB 즉시 삭제는 기대하지 않는다."
+  ],
+  [
+    "TC-06",
+    "동의와 세션",
+    "쿠키 직접 삭제",
+    "저장된 대화가 있는 별도 프로필",
+    "응답이 모두 끝나면 개발자 도구에서 현재 사이트의 기록 쿠키만 지운다. / 새로고침하고 다시 동의한다.",
+    "선택 화면이 나오고 새 사용자의 빈 목록이 열린다. 직접 쿠키 삭제는 서버 데이터 철회와 다르다."
+  ],
+  [
+    "TC-07",
+    "대화와 문서",
+    "CLABI 전송과 스트리밍",
+    "CLABI 사용 가능, Network 열기",
+    "새 대화에서 CLABI를 선택한다. / 짧은 보고서 작성을 요청하고 응답이 끝날 때까지 기다린다. / 새로고침 후 대화를 연다.",
+    "POST /api/chat으로 전송된다. 진행 상태 또는 답변이 나타나고 완료된 질문과 답변이 한 번씩 저장된다."
+  ],
+  [
+    "TC-08",
+    "대화와 문서",
+    "CLOVA Studio 전송",
+    "CLOVA Studio Agent 설정 완료",
+    "새 대화에서 CLOVA Studio Agent를 선택한다. / 질문과 후속 질문을 전송한다. / 다른 대화로 이동했다가 돌아온다.",
+    "두 질문 모두 /api/chat으로 전송된다. 선택한 에이전트와 메시지 순서가 유지된다."
+  ],
+  [
+    "TC-09",
+    "대화와 문서",
+    "문서 저장과 버전 복원",
+    "CLABI가 생성한 편집 가능 문서",
+    "문서 보기 → 편집에서 “수정본”을 추가하고 저장한다. / 이전 버전을 선택해 내용을 비교한다. / 이 버전 복원을 누르고 새로고침한다.",
+    "수정과 복원이 각각 새 버전으로 남고 기존 버전도 조회할 수 있다."
+  ],
+  [
+    "TC-10",
+    "대화와 문서",
+    "대화별 초안 보존",
+    "기존 대화 A, B",
+    "A 입력창에 “초안 A”를 전송하지 않고 둔다. / B와 새 대화에도 서로 다른 초안을 쓴다. / 세 화면을 번갈아 열고 새로고침한다.",
+    "이동 중 각 초안이 유지된다. 새로고침 후 미전송 초안은 사라지며 저장된 메시지는 남는다."
+  ],
+  [
+    "TC-11",
+    "대화와 문서",
+    "전송 실패 후 수정한 질문",
+    "Chrome Network 요청 차단에서 */api/chat* 만 차단",
+    "새 대화에서 질문을 전송한다. / 실패 안내가 뜨면 입력창의 문구를 수정한다. / 다른 대화로 이동했다 돌아온 뒤 차단을 해제한다.",
+    "실패한 원문 대신 수정한 초안이 유지된다. 전송하지 않은 수정본은 DB에 저장되지 않는다."
+  ],
+  [
+    "TC-12",
+    "삭제와 동기화",
+    "개별 삭제 취소와 확정",
+    "문서가 있는 테스트 대화 A와 대화 B",
+    "A 메뉴 → 삭제에서 취소한다. / A가 유지되는지 확인하고 다시 삭제를 확정한다. / 새로고침한다.",
+    "취소 시 변동이 없다. 확정 후 A와 관련 문서는 사라지고 B는 유지된다."
+  ],
+  [
+    "TC-13",
+    "삭제와 동기화",
+    "선택 및 전체 선택",
+    "폐기 가능한 대화 3개",
+    "선택 → 전체 선택 후 1개를 해제한다. / 삭제 버튼의 개수를 확인하고 확정한다. / 새로고침한다.",
+    "선택한 2개만 삭제되고 해제한 1개는 남는다."
+  ],
+  [
+    "TC-14",
+    "삭제와 동기화",
+    "실패한 신규 대화 삭제",
+    "저장된 테스트 대화 2개",
+    "*/api/chat* 요청만 차단하고 첫 전송에 실패한 신규 대화를 개별 삭제한다. / 실패 대화를 하나 더 만들어 저장된 대화 1개와 함께 선택 삭제한다. / 차단 해제 후 새로고침한다.",
+    "두 작업 모두 404 안내 없이 완료된다. 선택하지 않은 기록만 남는다."
+  ],
+  [
+    "TC-15",
+    "삭제와 동기화",
+    "다른 탭에서 무관한 대화 삭제",
+    "같은 프로필의 탭 A, B와 대화 3개",
+    "A에서 질문 초안을 쓰고 B에서 다른 대화를 삭제한 뒤 A로 돌아온다. / A에서 문서를 편집하며 B에서 또 다른 대화를 삭제하고 A로 돌아온다.",
+    "삭제한 항목만 목록에서 사라진다. 입력 중인 질문과 저장 전 문서 편집 내용은 각각 유지된다."
+  ],
+  [
+    "TC-16",
+    "삭제와 동기화",
+    "다른 탭에서 현재 대화 삭제",
+    "두 탭에서 같은 대화 열기",
+    "A에서 초안을 쓴다. / B에서 해당 대화를 삭제한다. / A로 돌아와 목록과 입력창을 확인하고 새로고침한다.",
+    "현재 대화와 해당 초안이 정리되고 삭제한 대화가 다시 생기지 않는다."
+  ],
+  [
+    "TC-17",
+    "동의 철회",
+    "철회 취소와 정상 처리",
+    "테스트 기록이 있는 저장 사용자",
+    "쿠키 저장 동의 철회를 누르고 취소한다. / 기록 확인 후 다시 철회하고 확정한다. / 쿠키와 화면을 확인하고 다시 동의한다.",
+    "취소 시 기록이 유지된다. 확정 후 쿠키가 제거되고 다시 동의해도 이전 기록과 초안이 없다."
+  ],
+  [
+    "TC-18",
+    "동의 철회",
+    "다른 탭에서 편집 중 철회",
+    "동일 프로필 탭 A, B",
+    "A에서 문서를 수정하고 저장하지 않는다. / B에서 동의 철회를 확정한다. / A로 돌아온다.",
+    "두 탭 모두 선택 화면으로 돌아간다. 페이지 이탈 경고로 초기화를 취소할 수 없으며 이전 문서도 보이지 않는다."
+  ],
+  [
+    "TC-19",
+    "동의 철회",
+    "철회 요청만 차단",
+    "고급 · 요청 본문별 차단이 가능한 프록시 또는 Playwright",
+    "operation이 revokeConsent인 POST만 서버 도착 전에 차단한다. / 철회하고 checkConsent는 통과시킨다. / 차단을 해제한다.",
+    "동의 유지 안내가 나오며 기존 기록이 남는다. 자동으로 철회를 반복하지 않는다."
+  ],
+  [
+    "TC-20",
+    "동의 철회",
+    "철회 응답만 유실",
+    "고급 · 응답 제어 도구, 두 탭",
+    "revokeConsent 요청을 서버로 보낸 뒤 응답 헤더와 본문을 브라우저에 전달하지 않는다. / checkConsent 재조회는 허용한다. / 두 탭을 확인한다.",
+    "재조회 후 쿠키가 제거되고 두 탭 모두 이전 기록을 감춘다. DB에 기존 사용자와 연관 기록이 남지 않는다."
+  ],
+  [
+    "TC-21",
+    "만료와 운영",
+    "임시 세션 24시간 만료",
+    "고급 · 격리 DB와 임시 사용자",
+    "임시 대화를 만든 뒤 탭을 닫지 않고 24시간 동안 조회와 요청을 중단한다. / 탭으로 복귀하여 목록을 조회한다.",
+    "기존 임시 기록을 다시 사용할 수 없다. 만료 세션 접근 시 해당 DB 기록도 정리된다."
+  ],
+  [
+    "TC-22",
+    "만료와 운영",
+    "새벽 3시 정리와 재시작",
+    "고급 · 전용 DB, 만료 및 유효 테스트 사용자",
+    "만료 시각이 지난 게스트와 마지막 활동 후 24시간이 지난 임시 사용자를 준비한다. / 서버 DB를 연 채 한국 시간 03시 전후로 행 수를 비교한다. / 별도 데이터로 03시를 건너뛰고 서버 재시작 후 DB를 처음 열어 비교한다.",
+    "직전 03시까지 만료된 사용자의 users, temporary_sessions, conversations, messages, document_versions 관련 행만 제거된다. 유효 사용자는 유지된다."
+  ],
+  [
+    "TC-23",
+    "알려진 이슈",
+    "이전 쿠키의 지연 응답",
+    "고급 · P0 #1 · 응답을 보류할 수 있는 도구",
+    "A의 대화 목록 GET 응답을 헤더까지 보류한다. / 사이트 쿠키를 지우고 B에서 다시 동의한다. / A의 응답을 전달하고 B를 새로고침한다.",
+    "새 사용자 세션이 유지돼야 한다. 이전 사용자 대화가 돌아오면 실패로 기록한다. 기존 리뷰에서 재현됨."
+  ],
+  [
+    "TC-24",
+    "알려진 이슈",
+    "철회와 재확인 모두 유실",
+    "고급 · P1 #2 · 테스트 프로필 2개 탭",
+    "서버가 철회를 완료한 뒤 응답을 버린다. / checkConsent도 차단한다. / 두 탭의 이전 기록 노출 여부를 확인하고 연결을 복구한다.",
+    "결과 확인 전까지 이전 기록이 가려져야 한다. 이전 화면이 보이면 실패로 기록한다. 기존 리뷰에서 재현됨."
+  ]
+];
+const $=s=>document.querySelector(s), states=['미실행','통과','실패','보류'], key='gov-agent-qa-v1';
+let group='전체',results={};
+const notice=text=>$('#notice').textContent=text;
+function validate(data){
+  if(data?.format!==key || !data.results || typeof data.results!=='object' || Array.isArray(data.results)) throw Error();
+  for(const [id,r] of Object.entries(data.results)){
+    if(!cases.some(c=>c[0]===id)||!states.includes(r?.state)||typeof r.note!=='string')throw Error();
+  }
+  return data.results;
+}
+try{const raw=localStorage.getItem(key);if(raw)results=validate(JSON.parse(raw))}
+catch{notice('저장된 결과를 읽지 못했습니다. JSON 내보내기를 이용하세요.')}
+const serialize=()=>JSON.stringify({format:key,results},null,2);
+function persist(){
+  try{localStorage.setItem(key,serialize());notice('이 브라우저에 저장됨 · '+new Date().toLocaleTimeString('ko-KR'))}
+  catch{notice('자동 저장을 사용할 수 없습니다. 결과를 내보내세요.')}
+}
+function refresh(){
+  const tally=states.map(s=>cases.filter(([id])=>(results[id]?.state||states[0])===s).length);
+  const done=tally[1]+tally[2];
+  $('#total').textContent='판정 완료　'+done+' / '+cases.length;
+  $('progress').max=cases.length;$('progress').value=done;
+  $('#percent').textContent=Math.round(done*100/cases.length)+'%';
+  $('#counts').textContent=states.map((s,i)=>s+' '+tally[i]).join('　 ·　 ');
+}
+for(const g of new Set(['전체',...cases.map(c=>c[1])])){
+  const b=document.createElement('button');b.textContent=g;
+  b.onclick=()=>{group=g;render()};$('nav').append(b);
+}
+for(const s of ['모든 결과',...states])$('#status').add(new Option(s,s));
+$('#status').onchange=render;
+$('input[type=search]').oninput=render;
+function render(){
+  refresh();
+  for(const b of $('nav').children)b.setAttribute('aria-pressed',String(b.textContent===group));
+  const query=$('input[type=search]').value.trim().toLowerCase(), filter=$('#status').value;
+  const list=$('#list');list.replaceChildren();
+  for(const row of cases){
+    const [id,g,title,prep,steps,expected]=row;
+    const r=results[id]||{state:states[0],note:''};
+    if((group!=='전체'&&g!==group)||(filter!=='모든 결과'&&filter!==r.state)||!row.join(' ').toLowerCase().includes(query))continue;
+    const a=document.createElement('article');a.dataset.state=r.state;
+    a.innerHTML='<div class="bar"><div><span class="id '+(g==='알려진 이슈'?'warn':'')+'">'+id+'　'+g+'</span><h2>'+title+'</h2></div><select aria-label="'+id+' 판정"></select></div><p class="muted"><b>준비　</b>'+prep+'</p><div class="grid"><div><h3>실행 순서</h3><ol>'+steps.split(' / ').map(s=>'<li>'+s+'</li>').join('')+'</ol></div><div class="expected"><h3>기대 결과</h3>'+expected+'</div></div><textarea rows="2" aria-label="'+id+' 메모" placeholder="실제 결과, 오류 메시지 또는 보류 사유"></textarea>';
+    const select=a.querySelector('select'),note=a.querySelector('textarea');
+    states.forEach(s=>select.add(new Option(s,s)));select.value=r.state;note.value=r.note;
+    note.oninput=()=>{results[id]={state:select.value,note:note.value};persist()};
+    select.onchange=()=>{note.oninput();a.dataset.state=select.value;refresh();if(filter!=='모든 결과')render()};
+    list.append(a);
+  }
+  $('#shown').textContent=list.childElementCount+'건 표시';
+  if(!list.childElementCount)list.textContent='조건에 맞는 항목이 없습니다.';
+}
+$('#save').onclick=()=>{
+  const link=document.createElement('a');link.href=URL.createObjectURL(new Blob([serialize()],{type:'application/json'}));
+  link.download='gov-agent-qa-'+Date.now()+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+};
+$('#file').onchange=async e=>{
+  const file=e.target.files[0];if(!file)return;
+  try{const data=validate(JSON.parse(await file.text()));if(confirm('현재 전체 판정과 메모를 파일 내용으로 교체할까요?')){results=data;persist();render()}}
+  catch{notice('결과 파일 형식이 올바르지 않습니다. 기존 결과를 유지합니다.')}
+  e.target.value='';
+};
+$('#reset').onclick=()=>{if(confirm('모든 그룹의 판정과 메모를 지울까요?')){results={};persist();render()}};
+render();
+</script>
+</html>
