@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { feedbackLabels } from "../../../lib/feedback/contract";
+import { feedbackLabels, parseCursor, type FeedbackCursor } from "../../../lib/feedback/contract";
 import { adminConfigured, isAdmin } from "../../../lib/feedback/server/admin";
 import { listUserFeedback } from "../../../lib/feedback/server/repository";
 import { LoginForm, LogoutForm, StatusForm } from "./Forms";
@@ -9,10 +9,7 @@ export const metadata = { title: "사용자 의견 관리", robots: { index: fal
 
 export default async function AdminFeedback({ searchParams }: PageProps<"/admin/feedback">) {
   const authorized = await isAdmin();
-  const { older, newer } = await searchParams;
-  const value = older ?? newer;
-  const id = typeof value === "string" ? Number(value) : NaN;
-  const direction = older !== undefined ? "older" : "newer";
+  const cursor = parseCursor(await searchParams);
 
   return (
     <main className={styles.page}>
@@ -23,14 +20,13 @@ export default async function AdminFeedback({ searchParams }: PageProps<"/admin/
       {!adminConfigured() ? (
         <p>서버에 관리자 비밀번호가 설정되지 않았습니다.</p>
       ) : authorized ? (
-        <FeedbackList direction={direction} id={id} />
+        <FeedbackList cursor={cursor} />
       ) : <LoginForm />}
     </main>
   );
 }
 
-function FeedbackList({ direction, id }: { direction: "older" | "newer"; id: number }) {
-  const cursor = Number.isSafeInteger(id) && id > 0 ? { direction, id } : undefined;
+function FeedbackList({ cursor }: { cursor?: FeedbackCursor }) {
   const { feedback, newerThan, olderThan } = listUserFeedback(cursor);
   return (
     <>

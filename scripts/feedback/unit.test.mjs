@@ -7,7 +7,10 @@ import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { ensureFeedbackSchema } from "../../lib/feedback/server/schema.ts";
 import { takeFeedbackSlot } from "../../lib/feedback/server/rate-limit.ts";
-import { isFeedbackStatus, parseFeedback, feedbackLimit } from "../../lib/feedback/contract.ts";
+import {
+  feedbackLimit, isFeedbackStatus, isSubmissionKey, parseCursor, parseFeedback, parseStatusChange,
+  prepareSubmission,
+} from "../../lib/feedback/contract.ts";
 
 test("feedback migration preserves records, status, submission keys and numbering across restarts", t => {
   const db = new DatabaseSync(":memory:");
@@ -120,4 +123,31 @@ test("feedback validation applies the browser length limit after normalizing lin
   assert.deepEqual(parse("기능 제안", ` ${prefix}\r\n끝 `), {
     category: "기능 제안", content: `${prefix}\n끝`,
   });
+});
+
+test("one receipt key per normalized category and content", () => {
+  const first = prepareSubmission(parse("기타", " 내용 "), null);
+  assert.ok(isSubmissionKey(first.key));
+  assert.equal(prepareSubmission(parse("기타", "내용"), first).key, first.key);
+  assert.notEqual(prepareSubmission(parse("기타", "다른 내용"), first).key, first.key);
+  assert.notEqual(prepareSubmission(parse("오류 신고", "내용"), first).key, first.key);
+  for (const value of [null, "", "1-2-3", "1-2-3-4-5"]) assert.ok(!isSubmissionKey(value));
+});
+
+test("receipt numbers are validated consistently for pagination and status updates", () => {
+  const form = new FormData();
+  form.set("previous", "received");
+  form.set("status", "processing");
+  for (const id of ["0", "-1", "1.5", "1e2", "9007199254740992"]) {
+    form.set("id", id);
+    assert.ok(parseStatusChange(form).error);
+    assert.equal(parseCursor({ older: id }), undefined);
+  }
+  form.set("id", "42");
+  assert.deepEqual(parseStatusChange(form), { id: 42, previous: "received", status: "processing" });
+  form.set("status", "received");
+  assert.ok(parseStatusChange(form).error);
+  assert.deepEqual(parseCursor({ newer: "42" }), { direction: "newer", id: 42 });
+  assert.equal(parseCursor({ older: "42", newer: "99" }), undefined);
+  assert.equal(parseCursor({ older: ["42", "99"] }), undefined);
 });

@@ -1,22 +1,20 @@
 "use client";
 
 import { useActionState, useRef, useState } from "react";
-import { feedbackCategories, feedbackLimit, parseFeedback } from "../../lib/feedback/contract";
+import {
+  feedbackCategories, feedbackLimit, parseFeedback, prepareSubmission, type FeedbackSubmission,
+} from "../../lib/feedback/contract";
 import { submitFeedback } from "./actions";
 import styles from "./feedback.module.css";
 
 export function FeedbackForm() {
-  const lastSubmission = useRef<{ category: string; content: string; key: string } | null>(null);
+  const lastSubmission = useRef<FeedbackSubmission | null>(null);
   const [result, action, pending] = useActionState(async (_: unknown, data: FormData) => {
-    // Reuse the key if the server saved the feedback but its response was lost.
     const feedback = parseFeedback(data);
-    if (feedback.error) return { error: feedback.error };
-    const previous = lastSubmission.current;
-    const key = previous?.category === feedback.category && previous.content === feedback.content
-      ? previous.key : crypto.getRandomValues(new Uint32Array(4)).join("-");
-    lastSubmission.current = { ...feedback, key };
+    if ("error" in feedback) return feedback;
+    lastSubmission.current = prepareSubmission(feedback, lastSubmission.current);
     try {
-      return await submitFeedback(data, key);
+      return await submitFeedback(data, lastSubmission.current.key);
     } catch {
       return { error: "접수 결과를 확인하지 못했습니다. 연결을 확인하고 다시 보내 주세요." };
     }

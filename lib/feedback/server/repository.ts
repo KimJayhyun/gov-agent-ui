@@ -1,9 +1,9 @@
 import "server-only";
-import type { FeedbackStatus } from "../contract";
+import type { FeedbackCursor, FeedbackStatus, FeedbackSubmission, StatusChange } from "../contract";
 import { getDatabase, transaction } from "../../server/database";
 import { takeFeedbackSlot } from "./rate-limit";
 
-export function saveUserFeedback(category: string, content: string, key: string, client: string | null) {
+export function saveUserFeedback({ category, content, key }: FeedbackSubmission, client: string | null) {
   return transaction(db => {
     const previous = db.prepare(`
       SELECT id FROM feedback WHERE submission_key = ? AND category = ? AND content = ?
@@ -28,7 +28,7 @@ type FeedbackRow = {
 
 const pageSize = 20;
 
-export function listUserFeedback(cursor?: { direction: "older" | "newer"; id: number }) {
+export function listUserFeedback(cursor?: FeedbackCursor) {
   const newer = cursor?.direction === "newer";
   const range = !cursor ? "" : newer ? "WHERE id > ?" : "WHERE id < ?";
   const db = getDatabase();
@@ -51,7 +51,7 @@ export function listUserFeedback(cursor?: { direction: "older" | "newer"; id: nu
   };
 }
 
-export function changeFeedbackStatus(id: number, previous: FeedbackStatus, status: FeedbackStatus) {
+export function changeFeedbackStatus({ id, previous, status }: StatusChange) {
   return getDatabase().prepare(
     "UPDATE feedback SET status = ?, status_changed_at = CURRENT_TIMESTAMP WHERE id = ? AND status = ?",
   ).run(status, id, previous).changes === 1;

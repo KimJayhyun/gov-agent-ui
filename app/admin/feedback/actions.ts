@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { isFeedbackStatus } from "../../../lib/feedback/contract";
+import { parseStatusChange } from "../../../lib/feedback/contract";
 import { clearAdminSession, isAdmin, loginAdmin } from "../../../lib/feedback/server/admin";
 import { changeFeedbackStatus } from "../../../lib/feedback/server/repository";
 
@@ -20,15 +20,10 @@ export async function logout() {
 
 export async function updateStatus(form: FormData) {
   if (!(await isAdmin())) return "로그인이 만료되었습니다. 새로고침 후 다시 로그인해 주세요.";
-  const id = Number(form.get("id"));
-  const previous = form.get("previous");
-  const status = form.get("status");
-  if (!Number.isSafeInteger(id) || id < 1 || !isFeedbackStatus(previous) || !isFeedbackStatus(status)) {
-    return "접수 번호와 상태를 확인해 주세요.";
-  }
-  if (previous === status) return "변경할 상태를 선택해 주세요.";
+  const change = parseStatusChange(form);
+  if ("error" in change) return change.error;
   try {
-    if (!changeFeedbackStatus(id, previous, status)) {
+    if (!changeFeedbackStatus(change)) {
       return "이미 변경된 의견입니다. 새로고침 후 확인해 주세요.";
     }
   } catch (error) {
