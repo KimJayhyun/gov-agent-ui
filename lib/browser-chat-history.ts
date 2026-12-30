@@ -152,22 +152,16 @@ export async function sendHistoryMessage(
   identity?: ChatSession,
 ): Promise<Conversation> {
   const body = {
-    operation: "send",
     conversationId,
     turnId,
     message,
     agentId,
     ...document,
   };
-  if (agentId !== reactId) {
-    const { conversation } = await requestHistory(signal, body, identity);
-    if (isConversation(conversation)) return conversation;
-    throw new Error(historyError);
-  }
   const headers = sessionHeaders(identity);
   headers.set("Content-Type", "application/json");
-  headers.set("Accept", "text/event-stream");
-  const response = await fetch(endpoint, {
+  headers.set("Accept", agentId === reactId ? "text/event-stream" : "application/json");
+  const response = await fetch("/api/chat", {
     method: "POST",
     signal,
     headers,

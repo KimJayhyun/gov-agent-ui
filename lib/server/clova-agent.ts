@@ -197,7 +197,7 @@ function readReply(value: unknown, requestId: string): ChatResponse {
 export async function sendClovaMessage(
   { message, contextId, taskId }: ChatRequest,
   requestSignal: AbortSignal,
-  agentSlug = getDefaultClovaAgentId(),
+  agentSlug: string,
 ): Promise<ChatResponse> {
   const config = agentSlug && ![".", ".."].includes(agentSlug)
     ? getClovaConfig(`/api/v1/external/agents/v2/${encodeURIComponent(agentSlug)}/a2a`)

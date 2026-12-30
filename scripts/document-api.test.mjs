@@ -57,9 +57,23 @@ test("CLABI document versions, isolation, retries and expired turns", { timeout:
   `);
   seed.close();
   const agent = createServer(async (request, response) => {
+    response.setHeader("Content-Type", "application/json");
+    if (request.url.startsWith("/api/v2/external/agents?")) {
+      response.end(JSON.stringify({ total: 1, agents: [
+        { name: "Test CLOVA", agent_slug: "test-clova", is_deployed: true },
+      ] }));
+      return;
+    }
     let raw = "";
     for await (const chunk of request) raw += chunk;
     const { id, params } = JSON.parse(raw);
+    if (request.url === "/api/v1/external/agents/v2/test-clova/a2a") {
+      response.end(JSON.stringify({ id, jsonrpc: "2.0", result: { task: {
+        id: "task", contextId: "clova-context", status: { state: "TASK_STATE_COMPLETED" },
+        artifacts: [{ artifactId: "result", parts: [{ text: "CLOVA reply" }] }],
+      } } }));
+      return;
+    }
     const prompt = params.message.parts[0].text;
     const edit = prompt.includes("document_id");
     const content = edit ? JSON.parse(prompt.split("\n").at(-1)).content + " 수정" : "# 초안";
@@ -68,7 +82,6 @@ test("CLABI document versions, isolation, retries and expired turns", { timeout:
       db.exec("UPDATE conversations SET active_until = 0");
       db.close();
     }
-    response.setHeader("Content-Type", "application/json");
     response.end(JSON.stringify({ id, jsonrpc: "2.0", result: {
       kind: "task", id: "task", contextId: "context", status: { state: "completed" },
       artifacts: [{ artifactId: edit ? "temporary" : "doc", parts: [{ text: content }],
@@ -82,7 +95,8 @@ test("CLABI document versions, isolation, retries and expired turns", { timeout:
   await once(probe, "close");
   const ui = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", String(port)], {
     env: { ...process.env, CHAT_DB_PATH: path, REACT_AGENT_ENABLED: "true",
-      REACT_AGENT_URL: `http://127.0.0.1:${agentPort}`, CLOVA_API_KEY: "", CLOVA_API_BASE_URL: "" },
+      REACT_AGENT_URL: `http://127.0.0.1:${agentPort}`, CLOVA_API_KEY: "test",
+      CLOVA_API_BASE_URL: `http://127.0.0.1:${agentPort}` },
     stdio: "inherit",
   });
   t.after(async () => {
@@ -96,6 +110,7 @@ test("CLABI document versions, isolation, retries and expired turns", { timeout:
     await rm(dir, { recursive: true, force: true });
   });
   const url = `http://127.0.0.1:${port}/api/conversations`;
+  const chatUrl = new URL("/api/chat", url);
   for (let i = 0; i < 100; i++) {
     if (await fetch(url).then(r => r.ok, () => false)) break;
     await delay(100);
@@ -145,7 +160,8 @@ test("CLABI document versions, isolation, retries and expired turns", { timeout:
   }
   async function post(body, status = 200, cookie = owner, headers = {}) {
     const sessionHeaders = keys.has(cookie) ? { "X-Chat-Session": keys.get(cookie) } : {};
-    const response = await fetch(url, { method: "POST", headers: { cookie, "Content-Type": "application/json", ...sessionHeaders, ...headers },
+    const endpoint = body.operation ? url : chatUrl;
+    const response = await fetch(endpoint, { method: "POST", headers: { cookie, "Content-Type": "application/json", ...sessionHeaders, ...headers },
       body: JSON.stringify({ conversationId: "conversation", ...body }) });
     const data = await response.json();
     assert.equal(response.status, status, JSON.stringify(data));
@@ -157,7 +173,10 @@ test("CLABI document versions, isolation, retries and expired turns", { timeout:
     return data.conversation;
   }
 
-  const send = { operation: "send", agentId: "agent-work:react", message: "초안", turnId: "1-1-1-1" };
+  const send = { agentId: "agent-work:react", message: "초안", turnId: "1-1-1-1" };
+  await post({ ...send, operation: "send" }, 400);
+  await post(send, 401, "");
+  await post({ message: "안녕하세요" }, 400);
   const save = { operation: "saveDocument", artifactId: "doc", version: 1, text: "# 직접 편집" };
   const load = { operation: "documents" };
   await post(send, 412, other, { "X-Chat-Session": keys.get(owner) });
@@ -268,7 +287,15 @@ test("CLABI document versions, isolation, retries and expired turns", { timeout:
     assert.deepEqual(afterTemporaryClear.conversations, []);
     await post(load);
     await post({ ...send, conversationId: "second" });
-    await post({ ...send, conversationId: "third" });
+    const clova = await post({ ...send, conversationId: "third", agentId: "test-clova" });
+    assert.equal(clova.entries.at(-1).text, "CLOVA reply");
+    const stream = await fetch(chatUrl, {
+      method: "POST",
+      headers: { cookie: owner, "Content-Type": "application/json", "X-Chat-Session": keys.get(owner), Accept: "text/event-stream" },
+      body: JSON.stringify({ ...send, conversationId: "second", turnId: "2-2-2-2" }),
+    });
+    assert.match(stream.headers.get("content-type"), /^text\/event-stream/);
+    assert.match(await stream.text(), /"type":"done"/);
     await remove(["second", "missing"], 404);
     await post({ ...load, conversationId: "second" });
     const batch = await remove(["second", "third", "second"], 200);
