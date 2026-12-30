@@ -25,6 +25,6 @@ export type ChatResponse =
     }
   | {
       status: "error";
-      code: "invalid_request" | "server_error" | "upstream_error" | "timeout";
+      code: "server_error" | "upstream_error" | "timeout";
       text: string;
     };

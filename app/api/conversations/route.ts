@@ -14,7 +14,6 @@ export async function GET(request: NextRequest) {
     const response = respond({
       session: session?.session ?? "choice", sessionKey: session?.key,
       conversations: session ? listConversations(session.owner) : [], agents,
-      defaultAgentId: agents[0]?.id,
     });
     if (session?.session === "remembered") renewGuest(request, response, session.owner);
     return response;

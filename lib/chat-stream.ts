@@ -4,7 +4,7 @@ export type ChatUpdate =
   | { type: "statusUpdate"; state: string; text: string; label?: string }
   | { type: "artifactUpdate"; artifactId: string; text: string; append: boolean; lastChunk: boolean };
 
-// CLABI and the conversation route use JSON in SSE data fields.
+// CLABI and /api/chat use JSON in SSE data fields.
 export async function* readEvents(body: ReadableStream<Uint8Array>) {
   const reader = body.getReader();
   const decoder = new TextDecoder();

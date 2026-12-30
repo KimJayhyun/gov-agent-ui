@@ -79,7 +79,7 @@ export async function deleteConversations(identity: ChatSession, conversationIds
 
 export async function loadHistory(signal: AbortSignal, identity?: ChatSession) {
   const response = await requestHistory(signal, undefined, identity);
-  const { agents, defaultAgentId, session } = response;
+  const { agents, session } = response;
   if (
     !Array.isArray(agents) ||
     !agents.every(isAgentOption) ||
@@ -100,8 +100,6 @@ export async function loadHistory(signal: AbortSignal, identity?: ChatSession) {
     key,
     agents,
     session,
-    defaultAgentId:
-      typeof defaultAgentId === "string" ? defaultAgentId : undefined,
   };
 }
 

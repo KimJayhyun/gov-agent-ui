@@ -62,8 +62,7 @@ export async function POST(request: NextRequest) {
       return finishTurn(owner, conversationId, turnId, expiresAt, reply, document);
     };
     const accept = request.headers.get("accept");
-    const ndjson = accept === "application/x-ndjson";
-    if (agent.id === reactId && (ndjson || accept?.includes("text/event-stream"))) {
+    if (agent.id === reactId && accept?.includes("text/event-stream")) {
       const abort = new AbortController();
       const signal = AbortSignal.any([request.signal, abort.signal]);
       const encoder = new TextEncoder();
@@ -72,16 +71,14 @@ export async function POST(request: NextRequest) {
           const emit = (event: unknown) => {
             if (signal.aborted) return;
             const json = JSON.stringify(event);
-            controller.enqueue(encoder.encode(ndjson ? json + "\n" : `data: ${json}\n\n`));
+            controller.enqueue(encoder.encode(`data: ${json}\n\n`));
           };
           // Document generation can be silent for minutes between updates.
           const heartbeat = setInterval(() => {
-            if (!signal.aborted) controller.enqueue(encoder.encode(ndjson ? "\n" : ": ping\n\n"));
+            if (!signal.aborted) controller.enqueue(encoder.encode(": ping\n\n"));
           }, 15_000);
           try {
-            const conversation = await run(signal, ndjson ? event => {
-              if (event.type === "statusUpdate" && event.text) emit({ delta: event.text });
-            } : emit);
+            const conversation = await run(signal, emit);
             emit(conversation ? { type: "done", conversation } : { type: "error", error: conflict });
           } catch (error) {
             console.error("Could not stream conversation", error);
@@ -94,7 +91,7 @@ export async function POST(request: NextRequest) {
         cancel() { abort.abort(); },
       });
       return success(new NextResponse(stream, { headers: {
-        "Content-Type": ndjson ? "application/x-ndjson; charset=utf-8" : "text/event-stream; charset=utf-8",
+        "Content-Type": "text/event-stream; charset=utf-8",
         "Cache-Control": "private, no-store, no-transform",
         "X-Accel-Buffering": "no",
       } }));
