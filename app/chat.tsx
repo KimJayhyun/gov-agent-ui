@@ -16,7 +16,8 @@ import styles from "./chat.module.css";
 type ChatProps = { appName: string; logoPath: string };
 
 export function Chat({ appName, logoPath }: ChatProps) {
-  const [editedDraft, setDraft] = useState<string>();
+  // null is the shared draft for the new conversation screen in this tab.
+  const [drafts, setDrafts] = useState(() => new Map<string | null, string>());
   const [activeId, setActiveId] = useState<string | null>(null);
   const [history, setHistory] = useState<Conversation[]>([]);
   const [agents, setAgents] = useState<AgentOption[]>([]);
@@ -46,7 +47,7 @@ export function Chat({ appName, logoPath }: ChatProps) {
   const pendingEntry = pending?.entries[0];
   const savedEntries = activeConversation?.entries;
   const failed = pending?.error !== undefined;
-  const draft = editedDraft ?? (failed ? pendingEntry?.text : undefined) ?? "";
+  const draft = drafts.get(activeId) ?? (failed ? pendingEntry?.text : undefined) ?? "";
   const baseEntries = pendingEntry && !failed && !savedEntries?.some(({ id }) => id === pendingEntry.id)
     ? [...(savedEntries ?? []), pendingEntry]
     : savedEntries;
@@ -65,7 +66,16 @@ export function Chat({ appName, logoPath }: ChatProps) {
   const historyRequest = useRef<AbortController | null>(null);
   const consentRequest = useRef<AbortController | null>(null);
 
+  function clearDrafts(ids: Iterable<string | null>) {
+    setDrafts(current => {
+      const next = new Map(current);
+      for (const id of ids) next.delete(id);
+      return next;
+    });
+  }
+
   function discardConversations(deleted: Set<string>) {
+    clearDrafts(deleted);
     for (const id of deleted) {
       requests.current.get(id)?.abort();
       requests.current.delete(id);
@@ -76,7 +86,6 @@ export function Chat({ appName, logoPath }: ChatProps) {
     if (selectedId.current && deleted.has(selectedId.current)) {
       selectedId.current = null;
       setActiveId(null);
-      setDraft(undefined);
       setEditing(false);
       setPreferredAgentId(undefined);
     }
@@ -97,6 +106,7 @@ export function Chat({ appName, logoPath }: ChatProps) {
       setEditing(false);
       setPendingConversations([]);
       setHistory([]);
+      setDrafts(new Map());
     } else {
       setHistory(current => mergeHistory(current, conversations));
     }
@@ -268,7 +278,7 @@ export function Chat({ appName, logoPath }: ChatProps) {
     ]);
     selectedId.current = id;
     setActiveId(id);
-    if (draft.trim() === message) setDraft(undefined);
+    if (draft.trim() === message) clearDrafts([currentId]);
     input.current?.focus();
 
     try {
@@ -304,13 +314,10 @@ export function Chat({ appName, logoPath }: ChatProps) {
     if (id !== selectedId.current) {
       if (editing && !window.confirm("저장하지 않은 편집 내용을 버리고 이동할까요?")) return;
       setEditing(false);
-    }
-    if (id === null) setPreferredAgentId(undefined);
-    if (selectedId.current !== id || id === null) {
       selectedId.current = id;
       setActiveId(id);
-      setDraft(undefined);
     }
+    if (id === null) setPreferredAgentId(undefined);
     if (sidebar.isOverlayOpen) {
       sidebar.close();
     } else {
@@ -423,7 +430,7 @@ export function Chat({ appName, logoPath }: ChatProps) {
             sending={sending}
             canSend={!editing && !past && historyStatus === "ready" && Boolean(activeAgent)}
             hasPendingTask={Boolean(activeConversation?.context?.pendingTaskId)}
-            onChange={setDraft}
+            onChange={text => setDrafts(current => new Map(current).set(activeId, text))}
             onSend={sendMessage}
           >
             <AgentSelector
