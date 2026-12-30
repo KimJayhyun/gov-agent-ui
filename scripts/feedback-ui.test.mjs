@@ -74,7 +74,7 @@ test("feedback submission and admin workflow", { timeout: 60000 }, async t => {
     await page.getByText("#1", { exact: true }).waitFor();
     db = new DatabaseSync(path);
     assert.deepEqual(db.prepare("SELECT id, category, content, status FROM feedback").all().map(r => ({ ...r })), [
-      { id: 1, category: "오류 신고", content: "첫 줄\n둘째 줄", status: "접수" },
+      { id: 1, category: "오류 신고", content: "첫 줄\n둘째 줄", status: "received" },
     ]);
   });
 
@@ -89,7 +89,7 @@ test("feedback submission and admin workflow", { timeout: 60000 }, async t => {
     const stale = await context.newPage();
     await stale.goto("/admin/feedback");
     await change("처리 중");
-    await row.locator('[data-status="처리 중"]').waitFor();
+    await row.locator('[data-status="processing"]').waitFor();
     await stale.locator("select").selectOption({ label: "완료" });
     await stale.locator("article button").click();
     await stale.getByText(/이미 변경/).waitFor();
@@ -99,7 +99,7 @@ test("feedback submission and admin workflow", { timeout: 60000 }, async t => {
     await stale.getByText(/로그인이 만료/).waitFor();
     await stale.close();
     await login(password);
-    await row.locator('[data-status="처리 중"]').waitFor();
+    await row.locator('[data-status="processing"]').waitFor();
   });
 
   await t.test("lost update response preserves the list and allows reloading the saved status", async () => {
@@ -108,7 +108,7 @@ test("feedback submission and admin workflow", { timeout: 60000 }, async t => {
     await row.getByText(/저장 결과를 확인하지/).waitFor();
     assert.equal(await row.locator("p").innerText(), "첫 줄\n둘째 줄");
     await row.getByRole("button", { name: "다시 조회" }).click();
-    await row.locator('[data-status="완료"]').waitFor();
+    await row.locator('[data-status="completed"]').waitFor();
   });
 
   await t.test("retries reuse the receipt for equivalent content, but a new category is distinct", async () => {

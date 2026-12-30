@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { feedbackStatuses, type FeedbackStatus } from "../../../lib/feedback-contract";
+import { feedbackLabels, feedbackStatuses, type FeedbackStatus } from "../../../lib/feedback-contract";
 import { login, logout, updateStatus } from "./actions";
 
 function useAdminAction(run: (data: FormData) => Promise<string | void>, failure: string) {
@@ -54,7 +54,7 @@ export function StatusForm({ id, status }: { id: number; status: FeedbackStatus 
       <input type="hidden" name="previous" value={status} />
       <select name="status" aria-label={`#${id} 처리 상태`} value={selected}
         disabled={pending} onChange={event => setSelected(event.target.value)}>
-        {feedbackStatuses.map(value => <option key={value}>{value}</option>)}
+        {feedbackStatuses.map(value => <option key={value} value={value}>{feedbackLabels[value]}</option>)}
       </select>
       <button disabled={pending || notice.disconnected || selected === status}>{pending ? "저장 중…" : "저장"}</button>
       <Notice {...notice} />

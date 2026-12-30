@@ -1,10 +1,15 @@
 export const feedbackCategories = ["기능 제안", "오류 신고", "기타"] as const;
 export const feedbackLimit = 2000;
-export const feedbackStatuses = ["접수", "처리 중", "완료"] as const;
-export type FeedbackStatus = (typeof feedbackStatuses)[number];
+export const feedbackLabels = {
+  received: "접수",
+  processing: "처리 중",
+  completed: "완료",
+} as const;
+export type FeedbackStatus = keyof typeof feedbackLabels;
+export const feedbackStatuses = Object.keys(feedbackLabels) as FeedbackStatus[];
 
 export function isFeedbackStatus(value: unknown): value is FeedbackStatus {
-  return feedbackStatuses.some(status => status === value);
+  return typeof value === "string" && Object.hasOwn(feedbackLabels, value);
 }
 
 export function parseFeedback(data: FormData) {

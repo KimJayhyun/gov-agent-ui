@@ -77,7 +77,7 @@
   font-weight: 600;
 }
 
-.page [data-status="완료"] {
+.page [data-status="completed"] {
   background: #e6f6ec;
   color: #176c3b;
 }

@@ -33,9 +33,23 @@ function createFeedback(db: DatabaseSync) {
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS feedback_by_key ON feedback(submission_key)");
 }
 
+function encodeStatus(db: DatabaseSync) {
+  db.exec(`
+    ALTER TABLE feedback RENAME COLUMN status TO old_status;
+    ALTER TABLE feedback ADD COLUMN status TEXT NOT NULL DEFAULT 'received'
+      CHECK(status IN ('received', 'processing', 'completed'));
+    UPDATE feedback SET status = CASE old_status
+      WHEN '접수' THEN 'received'
+      WHEN '처리 중' THEN 'processing'
+      WHEN '완료' THEN 'completed'
+      ELSE old_status END;
+    ALTER TABLE feedback DROP COLUMN old_status;
+  `);
+}
+
 // Append migrations in order. Chat and feedback share the same SQLite file,
 // so PRAGMA user_version cannot track the feedback schema independently.
-const migrations = [createFeedback];
+const migrations = [createFeedback, encodeStatus];
 
 // The caller owns the database initialization transaction.
 export function ensureFeedbackSchema(db: DatabaseSync) {

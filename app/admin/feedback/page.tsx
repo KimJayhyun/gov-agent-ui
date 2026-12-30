@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { feedbackLabels } from "../../../lib/feedback-contract";
 import { adminConfigured, isAdmin } from "../../../lib/server/feedback-admin";
 import { listUserFeedback, pageSize } from "../../../lib/server/feedback";
 import { LoginForm, LogoutForm, StatusForm } from "./Forms";
@@ -36,7 +37,7 @@ function FeedbackList({ page }: { page: number }) {
         <article key={id}>
           <header>
             <strong>#{id} · {category}</strong>
-            <span data-status={status}>{status}</span>
+            <span data-status={status}>{feedbackLabels[status]}</span>
           </header>
           <small>{createdAt}</small>
           <p>{content}</p>

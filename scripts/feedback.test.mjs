@@ -18,8 +18,8 @@ test("feedback migration preserves records, status, submission keys and numberin
   const original = db.prepare("SELECT * FROM user_requests").get();
   ensureFeedbackSchema(db);
   ensureFeedbackSchema(db);
-  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM feedback_migrations").get().n, 1);
-  assert.deepEqual(db.prepare("SELECT * FROM feedback").get(), original);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM feedback_migrations").get().n, 2);
+  assert.deepEqual({ ...db.prepare("SELECT * FROM feedback").get() }, { ...original, status: "completed" });
   assert.equal(db.prepare("PRAGMA table_info(user_requests)").all().length, 0);
   const insert = db.prepare("INSERT INTO feedback(submission_key) VALUES (?)");
   assert.throws(() => insert.run("original"), /UNIQUE/);
@@ -52,8 +52,8 @@ test("coexisting receipt tables stay intact when both contain the same ID", t =>
 });
 
 test("only known feedback statuses are accepted from the admin form", () => {
-  for (const status of ["접수", "처리 중", "완료"]) assert.ok(isFeedbackStatus(status));
-  for (const status of [null, "", "삭제", "완료 ", ["접수"]]) assert.equal(isFeedbackStatus(status), false);
+  for (const status of ["received", "processing", "completed"]) assert.ok(isFeedbackStatus(status));
+  for (const status of [null, "", "삭제", "완료", "constructor", ["received"]]) assert.equal(isFeedbackStatus(status), false);
 });
 
 function parse(category, content) {
