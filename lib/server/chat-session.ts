@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import type { NextRequest, NextResponse } from "next/server";
-import { activeGuest, guestLifetimeSeconds, recordGuest, temporarySessionKey } from "./chat-history";
+import { activeGuest, createGuest, guestLifetimeSeconds, touchGuest, temporarySessionKey } from "./chat-history";
 
 const cookieName = "gov-agent-history-consented";
 const legacyCookieName = "gov-agent-history";
@@ -24,13 +24,25 @@ export function rememberSession(request: NextRequest, response: NextResponse) {
   const cookieOwner = readCookieOwner(request, cookieName);
   const previous = cookieOwner ?? readCookieOwner(request, legacyCookieName);
   const owner = previous && activeGuest(previous) ? previous : randomUUID();
-  renewGuest(request, response, owner);
+  if (owner !== previous) createGuest(owner);
+  else if (!touchGuest(owner)) throw new Error("Guest session expired");
+  setGuestCookie(request, response, owner);
   if (request.cookies.has(legacyCookieName))
     response.cookies.delete(legacyCookieName);
 }
 
+export function forgetGuest(response: NextResponse) {
+  response.cookies.delete(cookieName);
+  response.cookies.delete(legacyCookieName);
+  return response;
+}
+
 export function renewGuest(request: NextRequest, response: NextResponse, owner: string) {
-  recordGuest(owner);
+  if (touchGuest(owner)) setGuestCookie(request, response, owner);
+  return response;
+}
+
+function setGuestCookie(request: NextRequest, response: NextResponse, owner: string) {
   response.cookies.set(cookieName, owner, {
     httpOnly: true,
     secure: request.nextUrl.protocol === "https:",
@@ -38,7 +50,6 @@ export function renewGuest(request: NextRequest, response: NextResponse, owner: 
     path: "/",
     maxAge: guestLifetimeSeconds,
   });
-  return response;
 }
 
 export function readSession(request: NextRequest, expected?: string) {

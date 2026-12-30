@@ -58,7 +58,11 @@ function purgeExpired(db: DatabaseSync, now: number, owner?: string) {
            SELECT owner_id FROM users WHERE type = 'guest' AND expires_at <= ?`,
         )
         .all(cutoff, now);
-  if (!expired.length) return;
+  deleteOwners(db, expired.map(row => String(row.owner_id)));
+}
+
+function deleteOwners(db: DatabaseSync, owners: string[]) {
+  if (!owners.length) return;
   const deletes = [
     "document_versions",
     "messages",
@@ -66,8 +70,8 @@ function purgeExpired(db: DatabaseSync, now: number, owner?: string) {
     "temporary_sessions",
     "users",
   ].map((table) => db.prepare(`DELETE FROM ${table} WHERE owner_id = ?`));
-  for (const row of expired) {
-    for (const statement of deletes) statement.run(row.owner_id);
+  for (const owner of owners) {
+    for (const statement of deletes) statement.run(owner);
   }
 }
 
@@ -105,18 +109,31 @@ export function deleteConversations(owner: string, key: string, ids: string[]) {
   });
 }
 
-export function recordGuest(owner: string) {
+export function revokeGuest(owner: string, key: string) {
+  return transaction(db => {
+    if (!activeGuest(owner) || !currentHistory(db, owner, key)) return false;
+    deleteOwners(db, [owner]);
+    return true;
+  });
+}
+
+export function createGuest(owner: string) {
   const db = getDatabase();
   const now = Date.now();
   const expiresAt = now + guestLifetimeSeconds * 1000;
   db.prepare(`
     INSERT INTO users (owner_id, type, created_at, last_active_at, expires_at)
     VALUES (?, 'guest', ?, ?, ?)
-    ON CONFLICT(owner_id) DO UPDATE SET
-      last_active_at = MAX(users.last_active_at, excluded.last_active_at),
-      expires_at = excluded.expires_at
-    WHERE excluded.last_active_at >= users.last_active_at
   `).run(owner, now, now, expiresAt);
+}
+
+export function touchGuest(owner: string) {
+  const now = Date.now();
+  // A late agent response must never recreate a revoked account.
+  return getDatabase().prepare(`
+    UPDATE users SET last_active_at = MAX(last_active_at, ?), expires_at = MAX(expires_at, ?)
+    WHERE owner_id = ? AND type = 'guest' AND expires_at > ?
+  `).run(now, now + guestLifetimeSeconds * 1000, owner, now).changes > 0;
 }
 
 export function temporarySessionKey(owner: string, expected?: string) {

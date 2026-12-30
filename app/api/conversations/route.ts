@@ -1,8 +1,8 @@
 import { reactId, type ChatUpdate } from "../../../lib/chat-stream";
-import { readSession, rememberSession, renewGuest } from "../../../lib/server/chat-session";
+import { forgetGuest, readSession, rememberSession, renewGuest } from "../../../lib/server/chat-session";
 import { type NextRequest, NextResponse } from "next/server";
 import { isConversation, isHistoryId } from "../../../lib/chat-history";
-import { deleteConversations, loadDocumentConversation, beginTurn, finishTurn, saveDocument, importConversations, listConversations } from "../../../lib/server/chat-history";
+import { revokeGuest, deleteConversations, loadDocumentConversation, beginTurn, finishTurn, saveDocument, importConversations, listConversations } from "../../../lib/server/chat-history";
 import { getAgents, sendReactMessage } from "../../../lib/server/react-agent";
 import { CLOVA_TIMEOUT_MS, getDefaultClovaAgentId, sendClovaMessage } from "../../../lib/server/clova-agent";
 
@@ -76,6 +76,11 @@ export async function POST(request: NextRequest) {
       return respond({ error: "대화 목록을 새로고침해 주세요." }, expected ? 412 : 401);
     }
     const { owner } = current;
+    if (operation === "revokeConsent" && consent === false) {
+      if (current.session !== "remembered") return respond({ error: "저장 동의가 필요합니다." }, 400);
+      if (!revokeGuest(owner, current.key)) return respond({ error: "대화 목록이 변경되었습니다." }, 412);
+      return forgetGuest(respond({ revoked: true }));
+    }
     const success = (response: NextResponse) =>
       current.session === "remembered" ? renewGuest(request, response, owner) : response;
     if (operation === "documents" && isHistoryId(conversationId)) {

@@ -283,6 +283,34 @@ test("CLABI document versions, isolation, retries and expired turns", { timeout:
     await post({ ...load, conversationId: "second" }, 404);
     await post({ ...load, conversationId: "third" }, 404);
     await post(load);
+    const revoke = { operation: "revokeConsent", consent: false };
+    await post({ operation: "revokeConsent" }, 400);
+    await post(revoke, 401, "");
+    await post(revoke, 412, owner, { "X-Chat-Session": "stale" });
+    const temporaryAccess = { ...token, "X-Chat-Session": afterTemporaryClear.sessionKey };
+    await post(revoke, 400, owner, temporaryAccess);
+    await post(send, 200, "", temporaryAccess);
+    await post(load);
+    const revoked = await fetch(url, {
+      method: "POST",
+      headers: { cookie: owner, "Content-Type": "application/json", "X-Chat-Session": keys.get(owner) },
+      body: JSON.stringify(revoke),
+    });
+    assert.equal(revoked.status, 200);
+    assert.equal((await revoked.json()).revoked, true);
+    const cookies = revoked.headers.getSetCookie();
+    for (const name of ["gov-agent-history-consented", "gov-agent-history"]) {
+      assert.match(cookies.find(value => value.startsWith(name + "=")), /Expires=Thu, 01 Jan 1970/i);
+    }
+    for (const table of ["users", "conversations", "messages", "document_versions"]) {
+      assert.equal(db.prepare(`SELECT 1 FROM ${table} WHERE owner_id = ?`).get(ownerId), undefined, table);
+    }
+    await post(send, 412);
+    await post(load, 200, "", temporaryAccess);
+    const former = await fetch(url, { headers: { cookie: owner } });
+    assert.equal(former.headers.get("set-cookie"), null);
+    assert.equal((await former.json()).session, "choice");
+    assert.notEqual(await session(owner), owner);
   } finally {
     db.close();
   }

@@ -7,7 +7,7 @@ import { MessageList } from "./chat/MessageList";
 import { MessageInput } from "./chat/MessageInput";
 import { AgentSelector } from "./chat/AgentSelector";
 import { Welcome } from "./chat/Welcome";
-import { type ChatSession, consentToHistory, deleteConversations, historyError, loadDocuments, loadHistory, mergeHistory, sendHistoryMessage, saveDocument } from "../lib/browser-chat-history";
+import { type ChatSession, consentToHistory, revokeHistoryConsent, deleteConversations, historyError, loadDocuments, loadHistory, mergeHistory, sendHistoryMessage, saveDocument } from "../lib/browser-chat-history";
 import type { AgentOption, Conversation, DocumentRef, Entry } from "../lib/chat-history";
 import { useDocuments } from "./use-documents";
 import { DocumentPanel } from "./document-panel";
@@ -178,6 +178,38 @@ export function Chat({ appName, logoPath }: ChatProps) {
     };
   }, []);
 
+  const remembered = Boolean(identity.key && !identity.temporaryToken);
+  const consentChannel = useRef<BroadcastChannel | null>(null);
+  useEffect(() => {
+    if (!remembered || typeof BroadcastChannel === "undefined") return;
+    const channel = new BroadcastChannel("gov-agent-history-consent");
+    consentChannel.current = channel;
+    channel.onmessage = event => {
+      if (event.data === "revoked") window.location.reload();
+    };
+    return () => {
+      consentChannel.current = null;
+      channel.close();
+    };
+  }, [remembered]);
+
+  async function revokeConsent() {
+    if (clearing || !remembered || !window.confirm(
+      "쿠키 저장 동의를 철회할까요?\n\n이 브라우저의 대화 쿠키와 연결된 모든 대화 및 문서 버전이 삭제됩니다. 작성 중인 내용도 사라지며 복구할 수 없습니다.",
+    )) return;
+    setClearing(true);
+    historyRequest.current?.abort();
+    try {
+      await revokeHistoryConsent(identity);
+      for (const controller of requests.current.values()) controller.abort();
+      consentChannel.current?.postMessage("revoked");
+      window.location.reload();
+    } catch {
+      setClearing(false);
+      window.alert("동의 철회 결과를 확인하지 못했습니다. 새로고침 후 다시 확인해 주세요.");
+    }
+  }
+
   async function removeConversations(ids: string[]) {
     const title = sidebarHistory.find(item => item.id === ids[0])?.entries[0].text.slice(0, 60);
     const label = ids.length === 1 ? `‘${title}’ 대화` : `선택한 대화 ${ids.length}개`;
@@ -290,6 +322,7 @@ export function Chat({ appName, logoPath }: ChatProps) {
         historyStatus={historyStatus}
         clearing={clearing}
         onDelete={removeConversations}
+        onRevoke={remembered ? revokeConsent : undefined}
         sidebar={sidebar}
         openConversation={openConversation}
       />

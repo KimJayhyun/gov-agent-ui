@@ -16,6 +16,7 @@ type SidebarProps = {
   historyStatus: keyof typeof emptyHistoryMessages;
   clearing: boolean;
   onDelete: (ids: string[]) => Promise<boolean>;
+  onRevoke?: () => void;
   sidebar: SidebarControls;
   openConversation: (id: string | null) => void;
 };
@@ -26,6 +27,7 @@ export function Sidebar({
   historyStatus,
   clearing,
   onDelete,
+  onRevoke,
   sidebar: { desktopOpen, mobileOpen, isOpen, isOverlayOpen, toggleRef, toggle, close },
   openConversation,
 }: SidebarProps) {
@@ -158,6 +160,11 @@ export function Sidebar({
               </p>
             )}
           </nav>
+          {!selection && onRevoke && (
+            <button className={styles.revokeConsent} type="button" disabled={clearing} onClick={onRevoke}>
+              쿠키 저장 동의 철회
+            </button>
+          )}
           {selection && (
             <button type="button" className={styles.deleteSelected} disabled={clearing || !selectedIds.length}
               onClick={deleteSelected}>

@@ -210,6 +210,24 @@
   text-overflow: ellipsis;
 }
 
+.revokeConsent {
+  flex: none;
+  margin: auto 0.875rem max(0.75rem, env(safe-area-inset-bottom));
+  padding: 0.875rem 0.5rem;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: transparent;
+  color: var(--secondary);
+  font-size: var(--label-size);
+  text-align: left;
+  cursor: pointer;
+}
+
+.revokeConsent:hover {
+  color: #aa2936;
+  text-decoration: underline;
+}
+
 .deleteSelected {
   flex: none;
   margin: auto 0.875rem max(1rem, env(safe-area-inset-bottom));
