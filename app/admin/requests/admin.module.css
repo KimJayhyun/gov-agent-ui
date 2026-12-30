@@ -1,0 +1,87 @@
+.page {
+  max-width: 44rem;
+  margin: 3rem auto;
+  padding: 0 1rem;
+  color: #20252b;
+  font-size: 0.9rem;
+}
+
+.page h1 {
+  font-size: 1.45rem;
+}
+
+.page header,
+.page form,
+.page nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+
+.page header {
+  justify-content: space-between;
+}
+
+.page nav {
+  justify-content: center;
+  margin-top: 2rem;
+}
+
+.page article {
+  border: 1px solid #dfe3e9;
+  padding: 1.25rem;
+  border-radius: 1rem;
+  margin-top: 1rem;
+}
+
+.page small,
+.page > p {
+  color: #555e6a;
+}
+
+.page article p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.65;
+}
+
+.page input,
+.page select,
+.page button {
+  padding: 0.6rem 0.85rem;
+  font: inherit;
+  border-radius: 0.55rem;
+  border: 1px solid #cdd3dc;
+  background: white;
+}
+
+.page button {
+  cursor: pointer;
+  background: #245abb;
+  border-color: transparent;
+  color: white;
+}
+
+.page button:disabled {
+  background: #edf0f4;
+  color: #555e6a;
+  cursor: default;
+}
+
+.page [data-status] {
+  background: #edf3fe;
+  color: #194797;
+  padding: 0.3rem 0.7rem;
+  border-radius: 1rem;
+  font-weight: 600;
+}
+
+.page [data-status="완료"] {
+  background: #e6f6ec;
+  color: #176c3b;
+}
+
+.page [role="alert"] {
+  color: #b42318;
+}

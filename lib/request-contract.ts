@@ -1,5 +1,11 @@
 export const requestCategories = ["기능 제안", "오류 신고", "기타"] as const;
 export const requestLimit = 2000;
+export const requestStatuses = ["접수", "처리 중", "완료"] as const;
+export type RequestStatus = (typeof requestStatuses)[number];
+
+export function isRequestStatus(value: unknown): value is RequestStatus {
+  return requestStatuses.some(status => status === value);
+}
 
 export function parseRequest(data: FormData) {
   const category = requestCategories.find(value => value === data.get("category"));

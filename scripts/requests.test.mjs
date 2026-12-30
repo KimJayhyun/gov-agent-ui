@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseRequest, requestLimit } from "../lib/request-contract.ts";
+import { isRequestStatus, parseRequest, requestLimit } from "../lib/request-contract.ts";
+
+test("only known request statuses are accepted from the admin form", () => {
+  for (const status of ["접수", "처리 중", "완료"]) assert.ok(isRequestStatus(status));
+  for (const status of [null, "", "삭제", "완료 ", ["접수"]]) assert.equal(isRequestStatus(status), false);
+});
 
 function parse(category, content) {
   const form = new FormData();

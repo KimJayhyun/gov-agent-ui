@@ -45,7 +45,15 @@ npm ci --offline --cache ./package/npm-cache --no-audit --no-fund
 
 ## 사용자 요청 확인
 
-채팅 사이드바의 **요청 보내기** 또는 `/requests`에서 접수한 요청은 채팅과 같은 SQLite DB에 저장됩니다. 관리자 웹 화면은 없습니다. 서버의 프로젝트 루트에서 아래 명령으로 최근 50건을 읽기 전용으로 조회합니다. 접수 시각은 한국 시간으로 표시합니다.
+채팅 사이드바의 **요청 보내기** 또는 `/requests`에서 접수한 요청은 채팅과 같은 SQLite DB에 저장됩니다. `/admin/requests`에서 최근 요청부터 20건씩 확인하고 **접수**, **처리 중**, **완료** 중 하나를 선택해 저장할 수 있습니다. 기존 요청의 초기 상태는 접수입니다.
+
+서버 환경 변수 `REQUEST_ADMIN_KEY`가 비어 있으면 관리자 기능이 비활성화됩니다. 아래 명령으로 키를 생성한 후 개발 환경에서는 `.env.development.local`에 `REQUEST_ADMIN_KEY=생성한값`을 설정합니다. 운영 환경은 별도 키와 HTTPS를 사용합니다. 관리자 로그인은 1시간 동안 유효합니다. 공용 키 방식이므로 관리자별 변경 이력은 제공하지 않습니다.
+
+```bash
+node -p "require('node:crypto').randomBytes(32).toString('base64url')"
+```
+
+서버의 프로젝트 루트에서 아래 명령으로 최근 50건을 읽기 전용으로 조회할 수도 있습니다. 접수 시각은 한국 시간으로 표시합니다.
 
 ```bash
 # start-local.sh로 실행한 개발 DB
@@ -58,7 +66,7 @@ npm run requests:list
 서버에만 설정한 경로(예: `.env.local`)는 명령의 `--` 뒤에 직접 지정합니다. SQLite에서 직접 조회할 때 접수 시각은 UTC입니다.
 
 ```sql
-SELECT id, created_at, category, content FROM user_requests ORDER BY id DESC LIMIT 50;
+SELECT id, created_at, category, content, status FROM user_requests ORDER BY id DESC LIMIT 50;
 ```
 
 ## agent-work ReAct 질문과 검색

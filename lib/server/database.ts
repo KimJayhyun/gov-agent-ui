@@ -78,6 +78,9 @@ export function getDatabase() {
     if (!requests.some(({ name }) => name === "submission_key")) {
       connection.exec("ALTER TABLE user_requests ADD COLUMN submission_key TEXT");
     }
+    if (!requests.some(({ name }) => name === "status")) {
+      connection.exec("ALTER TABLE user_requests ADD COLUMN status TEXT NOT NULL DEFAULT '접수'");
+    }
     connection.exec("CREATE UNIQUE INDEX IF NOT EXISTS requests_by_key ON user_requests(submission_key)");
     const columns = connection.prepare("PRAGMA table_info(conversations)").all();
     if (!columns.some(({ name }) => name === "agent_id")) {
