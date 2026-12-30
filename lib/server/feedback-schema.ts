@@ -53,6 +53,14 @@ const migrations = [
   createFeedback,
   encodeStatus,
   (db: DatabaseSync) => db.exec("ALTER TABLE feedback ADD COLUMN status_changed_at TEXT"),
+  (db: DatabaseSync) => db.exec(`
+    CREATE TABLE feedback_attempts (
+      operation TEXT NOT NULL,
+      client TEXT,
+      occurred_at INTEGER NOT NULL
+    ) STRICT;
+    CREATE INDEX feedback_attempts_time ON feedback_attempts(occurred_at);
+  `),
 ];
 
 // The caller owns the database initialization transaction.

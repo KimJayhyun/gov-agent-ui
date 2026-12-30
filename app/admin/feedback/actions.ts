@@ -7,9 +7,10 @@ import { changeFeedbackStatus } from "../../../lib/server/feedback";
 
 export async function login(form: FormData) {
   const password = form.get("password");
-  if (typeof password !== "string" || !(await loginAdmin(password))) {
-    return "관리자 비밀번호를 확인해 주세요.";
-  }
+  if (typeof password !== "string") return "관리자 비밀번호를 확인해 주세요.";
+  const result = await loginAdmin(password);
+  if (result === "limited") return "로그인 시도가 많습니다. 1분 후 다시 시도해 주세요.";
+  if (result !== "ok") return "관리자 비밀번호를 확인해 주세요.";
   return "";
 }
 

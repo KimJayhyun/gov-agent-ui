@@ -159,4 +159,16 @@ test("feedback submission and admin workflow", { timeout: 60000 }, async t => {
     await admin.getByText("최신 목록").click();
     await row.getByText("새 의견").waitFor();
   });
+
+  await t.test("login throttling blocks new logins until the window expires", async () => {
+    await admin.getByRole("button", { name: "로그아웃" }).click();
+    await admin.locator("[name=password]").waitFor();
+    const add = db.prepare("INSERT INTO feedback_attempts(operation, occurred_at) VALUES ('login',?)");
+    for (let i = 0; i < 10; i++) add.run(Date.now());
+    await login(password);
+    await admin.getByText(/로그인 시도가 많습니다/).waitFor();
+    db.exec("UPDATE feedback_attempts SET occurred_at = 0 WHERE operation='login'");
+    await login(password);
+    await row.waitFor();
+  });
 });

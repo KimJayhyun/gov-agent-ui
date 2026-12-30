@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { ensureFeedbackSchema } from "../lib/server/feedback-schema.ts";
+import { takeFeedbackSlot } from "../lib/server/feedback-limits.ts";
 import { isFeedbackStatus, parseFeedback, feedbackLimit } from "../lib/feedback-contract.ts";
 
 test("feedback migration preserves records, status, submission keys and numbering across restarts", t => {
@@ -18,7 +19,7 @@ test("feedback migration preserves records, status, submission keys and numberin
   const original = db.prepare("SELECT * FROM user_requests").get();
   ensureFeedbackSchema(db);
   ensureFeedbackSchema(db);
-  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM feedback_migrations").get().n, 3);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM feedback_migrations").get().n, 4);
   assert.deepEqual({ ...db.prepare("SELECT * FROM feedback").get() }, {
     ...original, status: "completed", status_changed_at: null,
   });
@@ -51,6 +52,17 @@ test("coexisting receipt tables stay intact when both contain the same ID", t =>
   ensureFeedbackSchema(db);
   assert.equal(db.prepare("SELECT content FROM user_requests").get().content, "legacy");
   assert.equal(db.prepare("SELECT content FROM feedback").get().content, "current");
+});
+
+test("admin attempts are limited globally and by trusted client for a rolling minute", t => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  ensureFeedbackSchema(db);
+  for (let i = 0; i < 5; i++) assert.ok(takeFeedbackSlot(db, "login", "a", 0));
+  assert.equal(takeFeedbackSlot(db, "login", "a", 1), false);
+  for (let i = 0; i < 5; i++) assert.ok(takeFeedbackSlot(db, "login", null, 10));
+  assert.equal(takeFeedbackSlot(db, "login", "b", 59999), false);
+  assert.ok(takeFeedbackSlot(db, "login", "a", 60000));
 });
 
 test("only known feedback statuses are accepted from the admin form", () => {

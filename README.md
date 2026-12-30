@@ -45,6 +45,8 @@ npm ci --offline --cache ./package/npm-cache --no-audit --no-fund
 
 ## 사용자 의견 확인
 
+관리자 로그인 시도는 성공 여부와 관계없이 DB 전체에서 최근 60초간 최대 10회입니다. 신뢰하는 프록시가 `X-Real-IP`를 실제 접속 IP 하나로 덮어쓰고 서버에 직접 접속할 수 없는 경우 `FEEDBACK_TRUST_PROXY=1`로 IP별 5회 제한도 적용할 수 있습니다. 이때 제한용 테이블에는 IP 해시가 기록되며 60초가 지난 기록은 다음 시도 때 정리됩니다.
+
 의견 스키마 변경은 `feedback_migrations`에 버전별로 기록합니다. 구버전으로 되돌린 후 두 테이블이 공존하면 접수 번호 충돌을 피하기 위해 `feedback`만 사용하고 `user_requests`는 원본 그대로 보존합니다. 이 경우 이전 테이블에 별도로 접수된 의견이 있는지 확인합니다.
 
 의견 접수와 관리자 기능을 검증할 때는 `npm run build` 후 `npm run test:feedback`을 실행합니다. Chrome 또는 `CHROME_PATH`에 지정된 브라우저와 임시 DB, 테스트 전용 비밀번호를 사용합니다.

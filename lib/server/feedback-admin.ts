@@ -1,6 +1,9 @@
 import "server-only";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
+import { transaction } from "./database";
+import { feedbackClient } from "./feedback-client";
+import { takeFeedbackSlot } from "./feedback-limits";
 
 const cookieName = "feedback-admin";
 const lifetime = 60 * 60;
@@ -31,12 +34,16 @@ function signature(key: string, expires: string) {
 
 export async function loginAdmin(input: string) {
   const key = adminPassword();
-  if (!key || !matches(input, key)) return false;
+  if (!key) return "invalid";
+  const client = await feedbackClient();
+  const allowed = transaction(db => takeFeedbackSlot(db, "login", client));
+  if (!allowed) return "limited";
+  if (!matches(input, key)) return "invalid";
   const expires = String(Date.now() + lifetime * 1000);
   (await cookies()).set(cookieName, `${expires}.${signature(key, expires)}`, {
     ...options, maxAge: lifetime,
   });
-  return true;
+  return "ok";
 }
 
 export async function isAdmin() {
