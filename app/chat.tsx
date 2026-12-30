@@ -248,7 +248,11 @@ export function Chat({ appName, logoPath }: ChatProps) {
     setClearing(true);
     historyRequest.current?.abort();
     try {
-      const key = await deleteConversations(identity, ids);
+      const saved = new Set(history.map(item => item.id));
+      const failedIds = pendingConversations
+        .filter(item => item.error !== undefined && !saved.has(item.id) && ids.includes(item.id))
+        .map(item => item.id);
+      const key = await deleteConversations(identity, ids, failedIds);
       historyRequest.current?.abort();
       setIdentity({ ...identity, key });
       discardConversations(new Set(ids));

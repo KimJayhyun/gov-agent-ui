@@ -88,11 +88,12 @@ function currentHistory(db: DatabaseSync, owner: string, key: string) {
   `).get(owner, key, key);
 }
 
-export function deleteConversations(owner: string, key: string, ids: string[]) {
+export function deleteConversations(owner: string, key: string, ids: string[], failedIds: ReadonlySet<string>) {
   return transaction(db => {
     if (!currentHistory(db, owner, key)) return { status: 412 } as const;
     const exists = db.prepare("SELECT 1 FROM conversations WHERE owner_id = ? AND id = ?");
-    if (!ids.every(id => exists.get(owner, id))) return { status: 404 } as const;
+    // A failed first send may have committed before the client lost the response.
+    if (!ids.every(id => failedIds.has(id) || exists.get(owner, id))) return { status: 404 } as const;
     const documents = db.prepare("DELETE FROM document_versions WHERE owner_id = ? AND conversation_id = ?");
     const messages = db.prepare("DELETE FROM messages WHERE owner_id = ? AND conversation_id = ?");
     const conversations = db.prepare("DELETE FROM conversations WHERE owner_id = ? AND id = ?");

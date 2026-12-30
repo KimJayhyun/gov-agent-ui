@@ -255,10 +255,10 @@ test("CLABI document versions, isolation, retries and expired turns", { timeout:
     assert.notEqual(renewed.sessionKey, temporarySession.sessionKey);
     assert.deepEqual(renewed.conversations, []);
     assert.deepEqual((await post(load)).documents, fourth.documents);
-    async function remove(conversationIds, status, headers = { cookie: owner, "X-Chat-Session": keys.get(owner) }) {
+    async function remove(conversationIds, status, headers = { cookie: owner, "X-Chat-Session": keys.get(owner) }, failedIds) {
       const response = await fetch(url, {
         method: "DELETE", headers: { ...headers, "Content-Type": "application/json" },
-        body: JSON.stringify({ conversationIds }),
+        body: JSON.stringify({ conversationIds, failedIds }),
       });
       assert.equal(response.status, status);
       return response.json();
@@ -302,8 +302,12 @@ test("CLABI document versions, isolation, retries and expired turns", { timeout:
     assert.match(stream.headers.get("content-type"), /^text\/event-stream/);
     assert.match(await stream.text(), /"type":"done"/);
     await remove(["second", "missing"], 404);
+    await remove(["second"], 400, undefined, ["missing"]);
+    const failed = await remove(["missing"], 200, undefined, ["missing"]);
+    assert.notEqual(failed.sessionKey, keys.get(owner));
+    keys.set(owner, failed.sessionKey);
     await post({ ...load, conversationId: "second" });
-    const batch = await remove(["second", "third", "second"], 200);
+    const batch = await remove(["second", "third", "second", "missing"], 200, undefined, ["missing", "third"]);
     keys.set(owner, batch.sessionKey);
     await post({ ...load, conversationId: "second" }, 404);
     await post({ ...load, conversationId: "third" }, 404);

@@ -77,8 +77,8 @@ export async function revokeHistoryConsent(identity: ChatSession) {
   if (result.revoked !== true) throw new Error(historyError);
 }
 
-export async function deleteConversations(identity: ChatSession, conversationIds: string[]) {
-  const result = await requestHistory(new AbortController().signal, { conversationIds }, identity, "DELETE");
+export async function deleteConversations(identity: ChatSession, conversationIds: string[], failedIds: string[]) {
+  const result = await requestHistory(new AbortController().signal, { conversationIds, failedIds }, identity, "DELETE");
   if (typeof result.sessionKey !== "string") throw new Error(historyError);
   return result.sessionKey;
 }

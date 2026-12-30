@@ -26,14 +26,16 @@ export async function GET(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
   const input = await request.json().catch(() => null);
   const ids: unknown = input?.conversationIds;
-  if (!Array.isArray(ids) || !ids.length || !ids.every(isHistoryId)) {
+  const failedIds: unknown = input?.failedIds ?? [];
+  if (!Array.isArray(ids) || !ids.length || !ids.every(isHistoryId) ||
+      !Array.isArray(failedIds) || !failedIds.every(id => ids.includes(id))) {
     return respond({ error: "삭제할 대화를 선택해 주세요." }, 400);
   }
   try {
     const key = request.headers.get("X-Chat-Session");
     const current = readSession(request, key ?? "");
     if (!current) return respond({ error: "대화 목록을 새로고침해 주세요." }, key ? 412 : 401);
-    const result = deleteConversations(current.owner, current.key, [...new Set(ids)]);
+    const result = deleteConversations(current.owner, current.key, [...new Set(ids)], new Set<string>(failedIds));
     if (result.status !== 200) return respond({ error: "대화 목록이 변경되었습니다." }, result.status);
     return respond({ sessionKey: result.sessionKey });
   } catch (error) {
