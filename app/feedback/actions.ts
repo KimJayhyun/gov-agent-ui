@@ -1,8 +1,8 @@
 "use server";
 
-import { parseFeedback } from "../../lib/feedback-contract";
-import { saveUserFeedback } from "../../lib/server/feedback";
-import { feedbackClient } from "../../lib/server/feedback-client";
+import { parseFeedback } from "../../lib/feedback/contract";
+import { saveUserFeedback } from "../../lib/feedback/server/repository";
+import { getClientId } from "../../lib/feedback/server/client-id";
 
 export async function submitFeedback(data: FormData, key: string) {
   const feedback = parseFeedback(data);
@@ -11,7 +11,7 @@ export async function submitFeedback(data: FormData, key: string) {
     return { error: "접수 정보가 올바르지 않습니다. 다시 시도해 주세요." };
   }
   try {
-    const id = saveUserFeedback(feedback.category, feedback.content, key, await feedbackClient());
+    const id = saveUserFeedback(feedback.category, feedback.content, key, await getClientId());
     if (!id) return { error: "의견 접수가 많습니다. 1분 후 다시 제출해 주세요." };
     return { id };
   } catch (error) {

@@ -1,7 +1,7 @@
 import "server-only";
-import type { FeedbackStatus } from "../feedback-contract";
-import { getDatabase, transaction } from "./database";
-import { takeFeedbackSlot } from "./feedback-limits";
+import type { FeedbackStatus } from "../contract";
+import { getDatabase, transaction } from "../../server/database";
+import { takeFeedbackSlot } from "./rate-limit";
 
 export function saveUserFeedback(category: string, content: string, key: string, client: string | null) {
   return transaction(db => {

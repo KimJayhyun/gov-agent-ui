@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useRef, useState } from "react";
-import { feedbackCategories, feedbackLimit, parseFeedback } from "../../lib/feedback-contract";
+import { feedbackCategories, feedbackLimit, parseFeedback } from "../../lib/feedback/contract";
 import { submitFeedback } from "./actions";
 import styles from "./feedback.module.css";
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { feedbackLabels, feedbackStatuses, type FeedbackStatus } from "../../../lib/feedback-contract";
+import { feedbackLabels, feedbackStatuses, type FeedbackStatus } from "../../../lib/feedback/contract";
 import { login, logout, updateStatus } from "./actions";
 
 function useAdminAction(run: (data: FormData) => Promise<string | void>, failure: string) {

@@ -1,7 +1,7 @@
 import Link from "next/link";
-import { feedbackLabels } from "../../../lib/feedback-contract";
-import { adminConfigured, isAdmin } from "../../../lib/server/feedback-admin";
-import { listUserFeedback } from "../../../lib/server/feedback";
+import { feedbackLabels } from "../../../lib/feedback/contract";
+import { adminConfigured, isAdmin } from "../../../lib/feedback/server/admin";
+import { listUserFeedback } from "../../../lib/feedback/server/repository";
 import { LoginForm, LogoutForm, StatusForm } from "./Forms";
 import styles from "./admin.module.css";
 

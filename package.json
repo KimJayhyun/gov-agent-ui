@@ -9,14 +9,14 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "feedback:list": "node --experimental-strip-types scripts/list-feedback.mjs",
-    "feedback:retention": "node scripts/feedback-retention.mjs",
+    "feedback:list": "node --experimental-strip-types scripts/feedback/list.mjs",
+    "feedback:retention": "node scripts/feedback/retention.mjs",
     "lint": "eslint .",
     "typecheck": "next typegen && tsc --noEmit",
     "test:documents": "node --test scripts/document-api.test.mjs",
     "test:qa": "node scripts/chat-qa.mjs",
-    "test:feedback": "node --test scripts/feedback-ui.test.mjs",
-    "test": "node --experimental-strip-types --test scripts/answer-math.test.mjs scripts/test-chat-stream.mjs scripts/feedback.test.mjs"
+    "test:feedback": "node --test scripts/feedback/ui.test.mjs",
+    "test": "node --experimental-strip-types --test scripts/answer-math.test.mjs scripts/test-chat-stream.mjs scripts/feedback/unit.test.mjs"
   },
   "dependencies": {
     "katex": "^0.16.47",

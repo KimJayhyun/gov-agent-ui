@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { isIP } from "node:net";
 import { headers } from "next/headers";
 
-export async function feedbackClient() {
+export async function getClientId() {
   // Only opt in when a trusted proxy overwrites this header with a single IP.
   if (process.env.FEEDBACK_TRUST_PROXY !== "1") return null;
   const ip = (await headers()).get("x-real-ip");

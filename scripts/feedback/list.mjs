@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { feedbackLabels, isFeedbackStatus } from "../lib/feedback-contract.ts";
+import { feedbackLabels, isFeedbackStatus } from "../../lib/feedback/contract.ts";
 
 const path = process.argv[2] || process.env.CHAT_DB_PATH?.trim() || "data/chat.sqlite3";
 const db = new DatabaseSync(path, { readOnly: true });

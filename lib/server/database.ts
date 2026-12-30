@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { ensureFeedbackSchema } from "./feedback-schema";
+import { ensureFeedbackSchema } from "../feedback/server/schema";
 import { latestCleanupTime, purgeExpired, scheduleCleanup } from "./chat-retention";
 
 let database: DatabaseSync | undefined;

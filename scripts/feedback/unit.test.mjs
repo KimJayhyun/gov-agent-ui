@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { ensureFeedbackSchema } from "../lib/server/feedback-schema.ts";
-import { takeFeedbackSlot } from "../lib/server/feedback-limits.ts";
-import { isFeedbackStatus, parseFeedback, feedbackLimit } from "../lib/feedback-contract.ts";
+import { ensureFeedbackSchema } from "../../lib/feedback/server/schema.ts";
+import { takeFeedbackSlot } from "../../lib/feedback/server/rate-limit.ts";
+import { isFeedbackStatus, parseFeedback, feedbackLimit } from "../../lib/feedback/contract.ts";
 
 test("feedback migration preserves records, status, submission keys and numbering across restarts", t => {
   const db = new DatabaseSync(":memory:");
@@ -87,7 +87,7 @@ test("retention previews by default and only removes old, dated completions on e
       ('기타','new','received',NULL);
   `);
   const run = (...args) => execFileSync(process.execPath, [
-    "scripts/feedback-retention.mjs", "--db", path, "--days", "30", ...args,
+    "scripts/feedback/retention.mjs", "--db", path, "--days", "30", ...args,
   ], { encoding: "utf8", stdio: "pipe" });
   assert.match(run(), /미리보기.*1건/);
   assert.equal(db.prepare("SELECT count(*) n FROM feedback").get().n, 5);

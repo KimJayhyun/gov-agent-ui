@@ -1,9 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { isFeedbackStatus } from "../../../lib/feedback-contract";
-import { clearAdminSession, isAdmin, loginAdmin } from "../../../lib/server/feedback-admin";
-import { changeFeedbackStatus } from "../../../lib/server/feedback";
+import { isFeedbackStatus } from "../../../lib/feedback/contract";
+import { clearAdminSession, isAdmin, loginAdmin } from "../../../lib/feedback/server/admin";
+import { changeFeedbackStatus } from "../../../lib/feedback/server/repository";
 
 export async function login(form: FormData) {
   const password = form.get("password");
