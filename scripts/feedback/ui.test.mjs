@@ -11,6 +11,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { chromium } from "playwright-core";
+import { ensureFeedbackSchema } from "../../lib/feedback/server/schema.ts";
 
 test("feedback submission and admin workflow", { timeout: 60000 }, async t => {
   const dir = await mkdtemp(join(tmpdir(), "gov-feedback-"));
@@ -45,11 +46,19 @@ test("feedback submission and admin workflow", { timeout: 60000 }, async t => {
   }
   browser = await chromium.launch(process.env.CHROME_PATH
     ? { executablePath: process.env.CHROME_PATH } : { channel: "chrome" });
-  const context = await browser.newContext({ baseURL: base });
-  context.setDefaultTimeout(5000);
-  const page = await context.newPage();
-  const admin = await context.newPage();
-  const row = admin.locator("article").first();
+  db = new DatabaseSync(path);
+  ensureFeedbackSchema(db);
+  let context, page, admin, row;
+  t.beforeEach(async () => {
+    db.exec("DELETE FROM feedback; DELETE FROM feedback_attempts;");
+    context = await browser.newContext({ baseURL: base });
+    context.setDefaultTimeout(5000);
+    page = await context.newPage();
+    admin = await context.newPage();
+    row = admin.locator("article").first();
+  });
+  t.afterEach(async () => { await context.close(); });
+  const seed = content => db.prepare("INSERT INTO feedback(category, content) VALUES ('기타', ?)").run(content);
   const loseResponse = async route => {
     await route.fetch();
     await route.abort();
@@ -57,6 +66,11 @@ test("feedback submission and admin workflow", { timeout: 60000 }, async t => {
   const login = async value => {
     await admin.fill("input[name=password]", value);
     await admin.click("form button");
+  };
+  const openList = async () => {
+    await admin.goto("/admin/feedback");
+    await login(password);
+    await row.waitFor();
   };
   const change = async status => {
     await row.locator("select").selectOption({ label: status });
@@ -71,14 +85,17 @@ test("feedback submission and admin workflow", { timeout: 60000 }, async t => {
     await page.getByLabel("오류 신고").check();
     await page.fill("#content", "  첫 줄\n둘째 줄  ");
     await page.click("form button");
-    await page.getByText("#1", { exact: true }).waitFor();
-    db = new DatabaseSync(path);
-    assert.deepEqual(db.prepare("SELECT id, category, content, status FROM feedback").all().map(r => ({ ...r })), [
-      { id: 1, category: "오류 신고", content: "첫 줄\n둘째 줄", status: "received" },
+    await page.locator("div[role=status]").waitFor();
+    const rows = db.prepare("SELECT id, category, content, status FROM feedback").all();
+    assert.equal(rows.length, 1);
+    await page.getByText("#" + rows[0].id, { exact: true }).waitFor();
+    assert.deepEqual(rows.map(({ category, content, status }) => ({ category, content, status })), [
+      { category: "오류 신고", content: "첫 줄\n둘째 줄", status: "received" },
     ]);
   });
 
   await t.test("admin login, update, stale write, logout and expired session", async () => {
+    const { lastInsertRowid } = seed("상태 변경");
     await admin.goto("/admin/requests");
     assert.equal(admin.url(), base + "/admin/feedback");
     assert.equal(await admin.locator("article").count(), 0);
@@ -90,7 +107,7 @@ test("feedback submission and admin workflow", { timeout: 60000 }, async t => {
     await stale.goto("/admin/feedback");
     await change("처리 중");
     await row.locator('[data-status="processing"]').waitFor();
-    const changed = db.prepare("SELECT datetime(status_changed_at, '+9 hours') AS time FROM feedback WHERE id=1").get();
+    const changed = db.prepare("SELECT datetime(status_changed_at, '+9 hours') AS time FROM feedback WHERE id=?").get(lastInsertRowid);
     assert.ok(changed.time);
     assert.ok((await row.locator("small").innerText()).includes("마지막 상태 변경 " + changed.time));
     await stale.locator("select").selectOption({ label: "완료" });
@@ -106,6 +123,8 @@ test("feedback submission and admin workflow", { timeout: 60000 }, async t => {
   });
 
   await t.test("lost update response preserves the list and allows reloading the saved status", async () => {
+    seed("첫 줄\n둘째 줄");
+    await openList();
     await admin.route("**/admin/feedback", loseResponse, { times: 1 });
     await change("완료");
     await row.getByText(/저장 결과를 확인하지/).waitFor();
@@ -136,19 +155,18 @@ test("feedback submission and admin workflow", { timeout: 60000 }, async t => {
     await page.fill("#content", "앞\0뒤");
     await page.click("form button");
     await page.getByText(/표시할 수 없는/).waitFor();
-    db.prepare("INSERT INTO feedback(category, content) VALUES ('기타', ?)").run("앞\0뒤");
-    await admin.reload();
+    seed("앞\0뒤");
+    await openList();
     assert.equal(await row.locator("p").innerText(), "앞�뒤");
   });
 
   await t.test("new arrivals do not duplicate receipts across pages", async () => {
-    const add = db.prepare("INSERT INTO feedback(category,content) VALUES ('기타',?)");
-    for (let i = 0; i < 40; i++) add.run("의견 " + i);
-    await admin.reload();
+    for (let i = 0; i < 40; i++) seed("의견 " + i);
+    await openList();
     const ids = () => admin.locator("article strong").allTextContents();
     const first = await ids();
     assert.equal(first.length, 20);
-    add.run("새 의견");
+    seed("새 의견");
     await admin.getByText("다음 →").click();
     await admin.waitForURL(/older=/);
     const second = await ids();
@@ -161,8 +179,8 @@ test("feedback submission and admin workflow", { timeout: 60000 }, async t => {
   });
 
   await t.test("login throttling blocks new logins until the window expires", async () => {
-    await admin.getByRole("button", { name: "로그아웃" }).click();
-    await admin.locator("[name=password]").waitFor();
+    seed("로그인 제한");
+    await admin.goto("/admin/feedback");
     const add = db.prepare("INSERT INTO feedback_attempts(operation, occurred_at) VALUES ('login',?)");
     for (let i = 0; i < 10; i++) add.run(Date.now());
     await login(password);
