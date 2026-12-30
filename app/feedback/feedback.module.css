@@ -1,0 +1,152 @@
+.page {
+  box-sizing: border-box;
+  min-height: 100dvh;
+  padding: clamp(1rem, 7vh, 5rem) 1rem;
+  background: #f7f8fa;
+  color: #20252b;
+  font-size: 0.9rem;
+  line-height: 1.6;
+  word-break: keep-all;
+}
+
+.container {
+  max-width: 38rem;
+  margin: auto;
+}
+
+.back {
+  display: inline-block;
+  margin-bottom: 1rem;
+  color: #555e6a;
+  text-decoration: none;
+}
+
+.back:hover {
+  text-decoration: underline;
+}
+
+.card {
+  padding: clamp(1.25rem, 5vw, 2.5rem);
+  border: 1px solid #dfe3e9;
+  border-radius: 1.25rem;
+  background: white;
+  box-shadow: 0 6px 24px #20252b06;
+}
+
+.card h1 {
+  margin: 0;
+  font-size: 1.55rem;
+  letter-spacing: -0.04em;
+}
+
+.card p {
+  margin: 0.4rem 0 0;
+  color: #555e6a;
+}
+
+.card fieldset {
+  margin: 1.75rem 0 1.4rem;
+  padding: 0;
+  border: 0;
+}
+
+.card legend,
+.card label {
+  padding: 0;
+  font-weight: 650;
+}
+
+.options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.options label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  gap: 0.35rem;
+  padding: 0.65rem 0.45rem;
+  border: 1px solid #dfe3e9;
+  border-radius: 0.65rem;
+  cursor: pointer;
+  font-size: 0.825rem;
+  white-space: nowrap;
+}
+
+.options input {
+  margin: 0;
+  accent-color: #245abb;
+}
+
+.options label:has(:checked) {
+  border-color: #245abb;
+  background: #edf3fe;
+  color: #194797;
+}
+
+.card textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0.5rem 0;
+  padding: 0.9rem;
+  resize: vertical;
+  border: 1px solid #cdd3dc;
+  border-radius: 0.65rem;
+  outline-color: #245abb;
+  font-size: 1rem;
+  word-break: normal;
+}
+
+.hint {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem;
+  font-size: 0.78rem;
+  color: #555e6a;
+}
+
+.card [role="alert"] {
+  color: #b42318;
+}
+
+.primary {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 1.75rem;
+  padding: 0.8rem;
+  background: #245abb;
+  border: 0;
+  border-radius: 0.7rem;
+  color: white;
+  text-align: center;
+  text-decoration: none;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.primary:hover {
+  background: #194797;
+}
+
+.primary:disabled {
+  background: #e8ecf2;
+  color: #586577;
+  cursor: default;
+}
+
+@media (max-width: 30rem) {
+  .page {
+    padding-block: 1.25rem;
+  }
+
+  .options label {
+    padding-inline: 0.25rem;
+  }
+}

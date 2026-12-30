@@ -1,0 +1,389 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>코드로 읽는 Next.js · Gov Agent</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f6f1;color:#182e30;font:16px/1.75 'Malgun Gothic',sans-serif;word-break:keep-all}button,a,input{font:inherit;color:inherit}button,a{cursor:pointer}button,input{padding:9px 15px;background:white;border:1px solid #cdd9d5;border-radius:9px}button:hover,a:hover{color:#07836c}header,footer,.line{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}header{padding:18px 5%;background:#142e32;color:white;font-weight:bold}header span,samp{font:13px monospace;color:#8ae2bf}main{display:grid;grid-template-columns:240px minmax(0,1fr);max-width:1320px;margin:auto;padding:40px 4%;gap:5%}aside{align-self:start;position:sticky;top:20px}nav a{display:block;padding:11px 9px;text-decoration:none;font-size:14px;border-radius:8px;margin:3px 0}nav a.active,.primary{background:#116653;color:white;border-color:transparent}nav a.active:hover,.primary:hover{background:#104c42;color:white}nav b{margin-right:12px;font:13px monospace}progress{width:100%;accent-color:#12826b}article{min-width:0}h1{font-size:clamp(28px,3.6vw,46px);letter-spacing:-.055em;line-height:1.25;margin:14px 0}h2{font-size:20px;letter-spacing:-.03em;margin:14px 0 8px}p{margin:9px 0 17px}small,.label{color:#116653;font-weight:bold}.label{letter-spacing:.08em;font: bold 13px monospace}section,details{padding:20px 24px;border-radius:14px;background:white;border:1px solid #dde3da;margin:18px 0}summary{cursor:pointer;font-weight:bold}.code{background:#132b31;color:#e6f4f3;overflow:hidden;border-radius:15px;margin:24px 0}.code .line{padding:13px 20px;background:#203e44;font:13px monospace;overflow-wrap:anywhere}.code a{color:#9de5cc}pre{overflow:auto;margin:0;padding:18px 20px;font:14px/1.8 Consolas,monospace;tab-size:2}pre i{display:inline-block;color:#86a3a7;width:38px;font-style:normal;user-select:none}pre strong{color:#ffc585}#choices{display:flex;gap:10px;flex-wrap:wrap}#answer{margin-top:12px;color:#116653}.task{background:#e1efe7;border:0}footer{margin-top:28px}button:disabled{opacity:.4;cursor:default}input{max-width:100%}#flow{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:18px}#flow a{border-bottom:3px solid #d3dfd9;flex:1;padding:6px;text-align:center;font-size:13px;text-decoration:none}#flow .active{border-color:#11755c;font-weight:bold}aside details{padding:12px;font-size:13px}code{overflow-wrap:anywhere}output{display:block;margin-top:10px} @media(max-width:820px){main{display:block;padding:16px}aside{position:static}nav{display:flex;overflow:auto}nav a{white-space:nowrap}#flow{display:none}section,details{padding:16px}pre{font-size:12px;padding:12px}header{font-size:14px}article{padding-top:12px}}
+</style>
+<header>GOV AGENT　/　코드로 읽는 Next.js <span>16.4.6　·　APP ROUTER　/　cb80c22</span></header>
+<main><aside><div class="line"><b>학습 목차</b><small id="score"></small></div><progress max="8" id="bar"></progress><nav id="menu"></nav><details><summary>시작하기</summary>이 파일만 열어도 읽고 풀 수 있습니다. 실습할 때는 프로젝트 루트에서 <code>npm run dev</code>를 실행하고 터미널에 표시된 주소 뒤에 각 경로를 붙이세요. Node.js 22.13 이상과 설치된 의존성이 필요합니다. 실제 제출은 테스트 DB에서만 연습하세요. 퀴즈 정답 기록은 브라우저가 허용하면 로컬에 저장됩니다.</details></aside>
+<article><div id="flow"></div><div class="label" id="tag"></div><h1 id="title"></h1><h2 id="question"></h2><p id="intro"></p>
+<div class="code"><div class="line"><samp id="path"></samp><a id="src" target="_blank" rel="noopener">GitHub 원문 ↗</a></div><pre id="snippet"></pre></div>
+<p id="explain"></p><section class="task"><small>직접 확인하기</small><div id="task"></div></section>
+<details id="lab"><summary>실험실 · 응답이 사라진 뒤 재전송하기</summary><p>이 페이지에서만 동작하는 간단한 모의 실험입니다. 공백을 정리한 본문이 직전과 같으면 번호를 재사용합니다. 실제 프로젝트는 유형도 비교합니다.</p><input id="text" aria-label="모의 의견" value="검색 기능을 추가해 주세요"><label><input type="checkbox" id="lost">응답 유실</label> <button id="send">모의 제출</button><output id="log">저장 0건</output></details>
+<section><small>이해도 확인</small><h2 id="quiz"></h2><div id="choices"></div><div id="answer" role="status"></div></section>
+<footer><button id="prev">← 이전</button><button class="primary" id="next">다음 장 →</button></footer></article></main>
+<script>
+const lessons=[
+  [
+    "파일이 URL이 되는 법",
+    "App Router",
+    "/feedback",
+    "app/feedback/page.tsx",
+    1,
+    18,
+    "주소창에 /feedback을 넣으면 어떤 함수가 화면을 만들까요?",
+    "app 아래의 폴더가 URL 경로를 만들고 page.tsx의 기본 내보내기가 그 경로의 화면을 만듭니다. 이 프로젝트에서는 FeedbackPage가 화면의 틀을 그린 뒤 FeedbackForm을 넣습니다.",
+    "app/layout.tsx의 children 자리에 이 페이지가 들어갑니다. 공통 레이아웃은 한국어 문서와 전역 CSS를 제공하고 이 페이지는 metadata로 탭 제목을 지정합니다. styles.card는 이 파일이 가져온 CSS Module의 클래스입니다.",
+    "app/admin/feedback/page.tsx 경로를 보고 주소를 먼저 예측하세요. 그다음 next.config.ts에서 예전 /requests 주소가 어디로 이동하는지 확인하세요.",
+    "FeedbackForm.tsx를 같은 폴더에 추가하면 생기는 URL은?",
+    [
+      "/feedback/FeedbackForm",
+      "추가 URL은 생기지 않는다"
+    ],
+    1,
+    "페이지 경로는 page.tsx로 공개합니다. 일반 컴포넌트는 가져와서 사용하는 코드입니다.",
+    [
+      "import Link from \"next/link\";",
+      "import { FeedbackForm } from \"./FeedbackForm\";",
+      "import styles from \"./feedback.module.css\";",
+      "",
+      "export const metadata = { title: \"의견 제출\" };",
+      "",
+      "export default function FeedbackPage() {",
+      "  return (",
+      "    <main className={styles.page}>",
+      "      <div className={styles.container}>",
+      "        <Link href=\"/\" className={styles.back}>← 채팅으로 돌아가기</Link>",
+      "        <section className={styles.card}>",
+      "          <FeedbackForm />",
+      "        </section>",
+      "      </div>",
+      "    </main>",
+      "  );",
+      "}"
+    ]
+  ],
+  [
+    "서버와 브라우저의 역할",
+    "Client Component",
+    "입력",
+    "app/feedback/FeedbackForm.tsx",
+    1,
+    23,
+    "입력할 때마다 서버가 글자 수를 세나요?",
+    "아닙니다. page.tsx는 기본적으로 서버 컴포넌트이고, 폼은 첫 줄의 \"use client\"로 클라이언트 경계를 엽니다. 초기 HTML은 서버에서 미리 만들 수 있고 브라우저에서 React가 이벤트를 연결하면 입력에 반응합니다. 이 과정을 hydration이라고 합니다.",
+    "useState는 입력 내용과 유형을 기억합니다. 값이 바뀌면 다시 렌더링되어 글자 수도 바뀝니다. useRef는 마지막 제출 정보를 기억하되 그 값만 바꿔서는 화면을 다시 그리지 않습니다.",
+    "폼 아래쪽의 textarea에서 value와 onChange를 찾아보세요. content.length가 화면에 표시되는 지점까지 연결해 보세요.",
+    "접수 키처럼 화면을 갱신할 필요 없이 보관할 값은?",
+    [
+      "useRef",
+      "useState로 매번 렌더링"
+    ],
+    0,
+    "ref.current는 렌더링 사이에 유지됩니다. 같은 폼을 다시 마운트하면 초기화됩니다.",
+    [
+      "\"use client\";",
+      "",
+      "import { useActionState, useRef, useState } from \"react\";",
+      "import {",
+      "  feedbackCategories, feedbackLimit, parseFeedback, prepareSubmission, type FeedbackSubmission,",
+      "} from \"../../lib/feedback/contract\";",
+      "import { submitFeedback } from \"./actions\";",
+      "import styles from \"./feedback.module.css\";",
+      "",
+      "export function FeedbackForm() {",
+      "  const lastSubmission = useRef<FeedbackSubmission | null>(null);",
+      "  const [result, action, pending] = useActionState(async (_: unknown, data: FormData) => {",
+      "    const feedback = parseFeedback(data);",
+      "    if (\"error\" in feedback) return feedback;",
+      "    lastSubmission.current = prepareSubmission(feedback, lastSubmission.current);",
+      "    try {",
+      "      return await submitFeedback(data, lastSubmission.current.key);",
+      "    } catch {",
+      "      return { error: \"접수 결과를 확인하지 못했습니다. 연결을 확인하고 다시 보내 주세요.\" };",
+      "    }",
+      "  }, null);",
+      "  const [category, setCategory] = useState<string>(feedbackCategories[0]);",
+      "  const [content, setContent] = useState(\"\");"
+    ]
+  ],
+  [
+    "폼에서 서버로",
+    "React 19 · useActionState",
+    "제출",
+    "app/feedback/FeedbackForm.tsx",
+    10,
+    36,
+    "버튼을 누른 순간과 접수 번호가 보이는 순간 사이에 무슨 일이 생길까요?",
+    "form의 action에는 useActionState가 돌려준 함수가 연결됩니다. React가 폼의 name을 키로 FormData를 만들고 이전 결과와 함께 전달합니다. 여기서는 이전 결과를 쓰지 않아 첫 매개변수 이름이 _입니다.",
+    "세 반환값을 순서대로 읽으세요. result는 가장 최근의 결과, action은 폼에 연결하는 함수, pending은 처리 중 여부입니다. 서버가 id를 돌려주면 조건문이 작성 폼 대신 접수 완료 화면을 표시합니다.",
+    "브라우저 개발자 도구에서 네트워크를 느리게 설정하고 테스트 환경에서 제출해 보세요. 버튼 문구와 disabled 상태가 언제 바뀌는지 관찰하세요.",
+    "폼의 입력값이 FormData에 들어갈 때 필드 이름을 정하는 속성은?",
+    [
+      "id",
+      "name"
+    ],
+    1,
+    "id는 label 연결에 쓰입니다. data.get(\"content\")는 name=\"content\"를 읽습니다.",
+    [
+      "export function FeedbackForm() {",
+      "  const lastSubmission = useRef<FeedbackSubmission | null>(null);",
+      "  const [result, action, pending] = useActionState(async (_: unknown, data: FormData) => {",
+      "    const feedback = parseFeedback(data);",
+      "    if (\"error\" in feedback) return feedback;",
+      "    lastSubmission.current = prepareSubmission(feedback, lastSubmission.current);",
+      "    try {",
+      "      return await submitFeedback(data, lastSubmission.current.key);",
+      "    } catch {",
+      "      return { error: \"접수 결과를 확인하지 못했습니다. 연결을 확인하고 다시 보내 주세요.\" };",
+      "    }",
+      "  }, null);",
+      "  const [category, setCategory] = useState<string>(feedbackCategories[0]);",
+      "  const [content, setContent] = useState(\"\");",
+      "",
+      "  if (result && \"id\" in result) {",
+      "    return (",
+      "      <div role=\"status\">",
+      "        <h1>의견이 접수되었습니다</h1>",
+      "        <p>접수 번호 <strong>#{result.id}</strong></p>",
+      "        <a className={styles.primary} href=\"/feedback\">다른 의견 제출하기</a>",
+      "      </div>",
+      "    );",
+      "  }",
+      "",
+      "  return (",
+      "    <form action={action}>"
+    ]
+  ],
+  [
+    "서버에서 다시 검사하기",
+    "Server Action",
+    "검증",
+    "app/feedback/actions.ts",
+    1,
+    21,
+    "화면에서 이미 검사한 입력을 왜 또 검사할까요?",
+    "클라이언트 검사는 즉시 피드백을 주지만 서버는 전달받은 값 자체를 검증해야 합니다. \"use server\" 모듈의 비동기 함수를 클라이언트에서 호출하면 Next.js가 서버 요청을 처리합니다. DB 코드는 서버에서 실행됩니다.",
+    "parseFeedback은 브라우저와 서버가 공유합니다. 서버는 추가로 키 형식도 확인합니다. 잘못된 값은 error로 반환하고 정상 입력만 저장 함수에 넘깁니다. 네트워크 자체가 끊기면 앞 장에서 본 클라이언트의 catch가 처리합니다.",
+    "lib/feedback/contract.ts에서 trim과 줄바꿈 정규화를 찾으세요. 공백뿐인 입력과 첫 줄 뒤에 줄바꿈이 있는 입력의 결과를 비교해 보세요.",
+    "저장 직전에 반드시 신뢰할 수 있는 검증이 필요한 곳은?",
+    [
+      "서버",
+      "브라우저에서만"
+    ],
+    0,
+    "공통 함수를 두 곳에서 실행하면 규칙은 하나로 유지하면서 서버에서 최종 확인할 수 있습니다.",
+    [
+      "\"use server\";",
+      "",
+      "import { isSubmissionKey, parseFeedback } from \"../../lib/feedback/contract\";",
+      "import { saveUserFeedback } from \"../../lib/feedback/server/repository\";",
+      "import { getClientId } from \"../../lib/feedback/server/client-id\";",
+      "",
+      "export async function submitFeedback(data: FormData, key: string) {",
+      "  const feedback = parseFeedback(data);",
+      "  if (\"error\" in feedback) return feedback;",
+      "  if (!isSubmissionKey(key)) {",
+      "    return { error: \"접수 정보가 올바르지 않습니다. 다시 시도해 주세요.\" };",
+      "  }",
+      "  try {",
+      "    const id = saveUserFeedback({ ...feedback, key }, await getClientId());",
+      "    if (!id) return { error: \"의견 접수가 많습니다. 1분 후 다시 제출해 주세요.\" };",
+      "    return { id };",
+      "  } catch (error) {",
+      "    console.error(\"Could not save feedback\", error);",
+      "    return { error: \"의견을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.\" };",
+      "  }",
+      "}"
+    ]
+  ],
+  [
+    "한 번만 저장하기",
+    "SQLite · Transaction",
+    "저장",
+    "lib/feedback/server/repository.ts",
+    1,
+    20,
+    "저장은 됐는데 응답을 못 받았다면 재시도해도 괜찮을까요?",
+    "같은 폼에서 유형과 정리된 본문이 같으면 prepareSubmission이 이전 키를 재사용합니다. 저장 함수는 키·유형·본문으로 먼저 조회하고 기존 건이면 같은 접수 번호를 반환합니다. 이런 성질을 멱등성이라고 합니다.",
+    "transaction은 이 프로젝트가 만든 SQLite 도우미입니다. 기존 의견 조회, 횟수 제한 확인, INSERT를 하나의 작업으로 처리합니다. SQL의 ?에는 .get 또는 .run의 값이 차례로 바인딩됩니다.",
+    "아래 실험실에서 응답 유실을 선택하고 제출한 뒤 공백만 추가해 다시 보내세요. 다음에는 본문을 바꾸고 접수 번호를 비교하세요.",
+    "같은 키로 같은 의견이 다시 들어오면?",
+    [
+      "항상 새 번호를 발급한다",
+      "기존 번호를 반환한다"
+    ],
+    1,
+    "기존 건을 먼저 찾으므로 재시도는 새 접수 한도도 소비하지 않습니다. 새로고침한 폼에는 이전 키가 남지 않습니다.",
+    [
+      "import \"server-only\";",
+      "import type { FeedbackCursor, FeedbackStatus, FeedbackSubmission, StatusChange } from \"../contract\";",
+      "import { getDatabase, transaction } from \"../../server/database\";",
+      "import { takeFeedbackSlot } from \"./rate-limit\";",
+      "",
+      "export function saveUserFeedback({ category, content, key }: FeedbackSubmission, client: string | null) {",
+      "  return transaction(db => {",
+      "    const previous = db.prepare(`",
+      "      SELECT id FROM feedback WHERE submission_key = ? AND category = ? AND content = ?",
+      "    `).get(key, category, content);",
+      "    if (previous) return String(previous.id);",
+      "    if (!takeFeedbackSlot(db, \"submit\", client)) return null;",
+      "    const saved = db.prepare(`",
+      "      INSERT INTO feedback (category, content, submission_key) VALUES (?, ?, ?)",
+      "    `).run(category, content, key);",
+      "    return String(saved.lastInsertRowid);",
+      "  });",
+      "}",
+      "",
+      "type FeedbackRow = {"
+    ]
+  ],
+  [
+    "관리자 화면 읽기",
+    "Server Component · Cookies",
+    "조회",
+    "app/admin/feedback/page.tsx",
+    1,
+    34,
+    "관리자 화면은 목록을 어디서 가져올까요?",
+    "서버 컴포넌트가 isAdmin()으로 세션을 확인하고 허용된 경우에만 FeedbackList를 렌더링합니다. FeedbackList는 서버에서 직접 저장소 함수를 호출합니다. 목록을 읽기 위한 별도 브라우저 fetch가 없습니다.",
+    "이 버전의 searchParams는 await로 읽습니다. ?older=42는 접수 번호 42보다 작은 항목으로 이동합니다. 새 의견이 추가되어도 페이지 경계를 번호로 유지합니다. 관리자 쿠키는 lib/feedback/server/admin.ts에서 처리합니다.",
+    "로그아웃 상태로 /admin/feedback을 열어 보세요. 코드에서 비밀번호 미설정, 로그인 전, 로그인 후 세 갈래가 어디인지 찾아보세요.",
+    "URL의 older=42가 의미하는 것은?",
+    [
+      "42번째 페이지",
+      "42번보다 오래된 의견"
+    ],
+    1,
+    "OFFSET 대신 정렬 기준인 id를 경계로 사용합니다.",
+    [
+      "import Link from \"next/link\";",
+      "import { feedbackLabels, parseCursor, type FeedbackCursor } from \"../../../lib/feedback/contract\";",
+      "import { adminConfigured, isAdmin } from \"../../../lib/feedback/server/admin\";",
+      "import { listUserFeedback } from \"../../../lib/feedback/server/repository\";",
+      "import { LoginForm, LogoutForm, StatusForm } from \"./Forms\";",
+      "import styles from \"./admin.module.css\";",
+      "",
+      "export const metadata = { title: \"사용자 의견 관리\", robots: { index: false } };",
+      "",
+      "export default async function AdminFeedback({ searchParams }: PageProps<\"/admin/feedback\">) {",
+      "  const authorized = await isAdmin();",
+      "  const cursor = parseCursor(await searchParams);",
+      "",
+      "  return (",
+      "    <main className={styles.page}>",
+      "      <header>",
+      "        <h1>사용자 의견 관리</h1>",
+      "        {authorized && <LogoutForm />}",
+      "      </header>",
+      "      {!adminConfigured() ? (",
+      "        <p>서버에 관리자 비밀번호가 설정되지 않았습니다.</p>",
+      "      ) : authorized ? (",
+      "        <FeedbackList cursor={cursor} />",
+      "      ) : <LoginForm />}",
+      "    </main>",
+      "  );",
+      "}",
+      "",
+      "function FeedbackList({ cursor }: { cursor?: FeedbackCursor }) {",
+      "  const { feedback, newerThan, olderThan } = listUserFeedback(cursor);",
+      "  return (",
+      "    <>",
+      "      <p>최근 접수순 · 한국 시간</p>",
+      "      {feedback.length === 0 && <p>표시할 의견이 없습니다.</p>}"
+    ]
+  ],
+  [
+    "상태 변경과 화면 갱신",
+    "Mutation · revalidatePath",
+    "갱신",
+    "app/admin/feedback/actions.ts",
+    18,
+    35,
+    "두 관리자가 같은 의견을 동시에 수정하면 어떻게 될까요?",
+    "updateStatus는 로그인 상태를 다시 확인하고 폼 데이터를 검증합니다. 저장 쿼리는 id와 이전 상태가 모두 같은 행만 갱신합니다. 다른 사람이 먼저 바꿨다면 저장에 실패했다는 안내를 반환합니다.",
+    "변경에 성공하면 revalidatePath(\"/admin/feedback\")로 해당 경로를 다시 검증합니다. 이 함수가 DB를 수정하는 것은 아닙니다. 현재 화면에서 새 서버 렌더링 결과를 받는 과정과 DB 쓰기를 구분해 보세요.",
+    "repository.ts의 UPDATE 문에서 WHERE 조건을 찾으세요. 첫 관리자 저장 후 두 번째 관리자의 previous 값이 왜 일치하지 않는지 설명해 보세요.",
+    "DB에서 실제 상태를 바꾸는 함수는?",
+    [
+      "changeFeedbackStatus",
+      "revalidatePath"
+    ],
+    0,
+    "저장소는 데이터를 바꾸고 Next.js는 해당 경로의 화면을 갱신합니다.",
+    [
+      "  await clearAdminSession();",
+      "}",
+      "",
+      "export async function updateStatus(form: FormData) {",
+      "  if (!(await isAdmin())) return \"로그인이 만료되었습니다. 새로고침 후 다시 로그인해 주세요.\";",
+      "  const change = parseStatusChange(form);",
+      "  if (\"error\" in change) return change.error;",
+      "  try {",
+      "    if (!changeFeedbackStatus(change)) {",
+      "      return \"이미 변경된 의견입니다. 새로고침 후 확인해 주세요.\";",
+      "    }",
+      "  } catch (error) {",
+      "    console.error(\"Could not update feedback status\", error);",
+      "    return \"상태를 저장하지 못했습니다. 다시 시도해 주세요.\";",
+      "  }",
+      "  revalidatePath(\"/admin/feedback\");",
+      "  return \"\";",
+      "}"
+    ]
+  ],
+  [
+    "채팅 API와 비교하기",
+    "Route Handler",
+    "비교",
+    "app/api/chat/route.ts",
+    1,
+    22,
+    "의견은 함수를 호출하는데 채팅에는 왜 route.ts가 있나요?",
+    "이 프로젝트의 채팅은 POST /api/chat이라는 HTTP 경로에서 JSON을 받고 응답 스트림을 다룹니다. route.ts가 HTTP 메서드 이름으로 함수를 내보내면 Next.js가 해당 요청을 연결합니다.",
+    "의견 제출은 폼 작업과 결과 표시를 Server Action으로 연결합니다. 채팅은 요청 헤더, HTTP 상태 코드와 스트리밍 응답을 직접 제어합니다. 두 방식 모두 서버에서 입력과 권한을 확인해야 합니다.",
+    "npm run build 출력에서 /feedback, /admin/feedback, /api/chat을 찾으세요. 마지막으로 scripts/feedback/ui.test.mjs에서 응답을 유실시키는 테스트를 읽어 보세요.",
+    "직접 POST 요청과 응답 형식을 설계한 파일은?",
+    [
+      "app/feedback/page.tsx",
+      "app/api/chat/route.ts"
+    ],
+    1,
+    "page.tsx는 화면을, route.ts는 HTTP 응답을 정의합니다. 이제 기능 하나를 골라 화면에서 저장소까지 다시 추적해 보세요.",
+    [
+      "import { reactId, type ChatUpdate } from \"../../../lib/chat-stream\";",
+      "import { readSession, renewGuest } from \"../../../lib/server/chat-session\";",
+      "import { type NextRequest, NextResponse } from \"next/server\";",
+      "import { isHistoryId } from \"../../../lib/chat-history\";",
+      "import { beginTurn, finishTurn } from \"../../../lib/server/chat-history\";",
+      "import { getAgents, sendReactMessage } from \"../../../lib/server/react-agent\";",
+      "import { CLOVA_TIMEOUT_MS, sendClovaMessage } from \"../../../lib/server/clova-agent\";",
+      "",
+      "import { respond, storageError, conflict, documentRef } from \"../../../lib/server/chat-http\";",
+      "export const runtime = \"nodejs\";",
+      "",
+      "const turnPattern = /^\\d{1,10}(?:-\\d{1,10}){3}$/;",
+      "",
+      "export async function POST(request: NextRequest) {",
+      "  const input: unknown = await request.json().catch(() => undefined);",
+      "  if (!input || typeof input !== \"object\" || Array.isArray(input)) {",
+      "    return respond({ error: \"요청이 올바르지 않습니다.\" }, 400);",
+      "  }",
+      "  const { conversationId, turnId, message, agentId, artifactId, version } = input as Record<string, unknown>;",
+      "  try {",
+      "    const expected = request.headers.get(\"X-Chat-Session\");",
+      "    const current = readSession(request, expected ?? \"\");"
+    ]
+  ]
+];
+const $=id=>document.getElementById(id);
+let done=new Set(),index=0,previous='',count=0;
+try{done=new Set(JSON.parse(localStorage.getItem('gov-next-cb80c22')||'[]'))}catch{}
+function nav(){
+$('score').textContent=done.size+' / 8 완료';$('bar').value=done.size;
+for(const id of ['flow','menu'])$(id).innerHTML=lessons.map(([name,,step],i)=>'<a href="#'+(i+1)+'" class="'+(index===i?'active':'')+'">'+(id==='flow'?step:'<b>'+(done.has(i)?'✓ ':'0'+(i+1))+'</b>'+name)+'</a>').join('');
+}
+function render(){
+index=Math.min(8,Math.max(1,Number.parseInt(location.hash.slice(1))||1))-1;
+nav();
+const [title,topic,step,file,start,end,q,intro,explain,task,quiz,answers,right,why,source]=lessons[index];
+for(const [id,value] of Object.entries({title,tag:'LESSON 0'+(index+1)+'　/　'+topic,question:q,intro,explain,task,quiz,answer:'',path:file+'  ·  L'+start+'–'+end}))$(id).textContent=value;
+$('src').href='https://github.com/KimJayhyun/gov-agent-ui/blob/cb80c22aed89621417bae65755530ab790a862a9/'+file+'#L'+start+'-L'+end;
+$('snippet').innerHTML=source.map((s,i)=>'<i>'+(i+start)+'</i>'+s.replaceAll('&','&amp;').replaceAll('<','&lt;').replace(/\b(import|export|default|const|return|await|async|function|if|from|try|catch)\b/g,'<strong>$1</strong>')).join('\n');
+$('lab').hidden=index!==4;$('choices').replaceChildren();
+answers.forEach((a,i)=>{const b=document.createElement('button');b.textContent=a;b.onclick=()=>{if(i===right){done.add(index);try{localStorage.setItem('gov-next-cb80c22',JSON.stringify([...done]))}catch{}nav()}$('answer').textContent=(i===right?'정답입니다. ':'다시 생각해 보세요. ')+why};$('choices').append(b)});
+$('prev').disabled=index===0;$('next').textContent=index===7?'처음으로 ↺':'다음 장 →';
+$('menu').querySelector('.active').scrollIntoView({inline:'nearest',block:'nearest'});window.scrollTo(0,0)
+}
+$('send').onclick=()=>{const v=$('text').value.trim();if(!v){$('log').textContent='내용을 입력하세요.';return}const same=v===previous;if(!same)count++;previous=v;$('log').textContent=(same?'기존 번호 확인':'새 의견 저장')+' → '+($('lost').checked?'응답 유실 · 체크를 풀고 재시도하세요':'접수 #'+count)+' / 총 '+count+'건'};
+$('prev').onclick=()=>location.hash=index;$('next').onclick=()=>location.hash=index===7?1:index+2;
+window.onhashchange=render;render();
+</script></html>

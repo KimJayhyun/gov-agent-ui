@@ -1,10 +1,10 @@
 import "server-only";
 import { reactId } from "../chat-stream";
 
-import { mkdirSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { dirname, resolve } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
+import { getDatabase, transaction } from "./database";
+import { deleteOwners, purgeExpired, temporaryLifetime } from "./chat-retention";
 import type { ChatResponse } from "../chat-contract";
 import type { ChatContext, Conversation, DocumentRef, DocumentVersion, Entry } from "../chat-history";
 
@@ -19,61 +19,7 @@ type ConversationRow = {
   has_documents?: number;
 };
 
-let database: DatabaseSync | undefined;
-const temporaryLifetime = 24 * 60 * 60 * 1000;
 export const guestLifetimeSeconds = 365 * 24 * 60 * 60;
-
-function latestCleanupTime(now: number) {
-  // 03:00 KST is 18:00 UTC on the previous calendar day.
-  const scheduled = new Date(now).setUTCHours(18, 0, 0, 0);
-  return scheduled <= now ? scheduled : scheduled - 86_400_000;
-}
-
-function scheduleCleanup() {
-  const now = Date.now();
-  const next = latestCleanupTime(now) + 86_400_000;
-  setTimeout(() => {
-    try {
-      transaction((db) => purgeExpired(db, latestCleanupTime(Date.now())));
-    } catch (error) {
-      console.error("Could not clean up expired chats", error);
-    } finally {
-      scheduleCleanup();
-    }
-  }, next - now).unref();
-}
-
-function purgeExpired(db: DatabaseSync, now: number, owner?: string) {
-  const cutoff = now - temporaryLifetime;
-  const expired = owner
-    ? db
-        .prepare(
-          "SELECT owner_id FROM temporary_sessions WHERE owner_id = ? AND last_activity <= ?",
-        )
-        .all(owner, cutoff)
-    : db
-        .prepare(
-          `SELECT owner_id FROM temporary_sessions WHERE last_activity <= ?
-           UNION ALL
-           SELECT owner_id FROM users WHERE type = 'guest' AND expires_at <= ?`,
-        )
-        .all(cutoff, now);
-  deleteOwners(db, expired.map(row => String(row.owner_id)));
-}
-
-function deleteOwners(db: DatabaseSync, owners: string[]) {
-  if (!owners.length) return;
-  const deletes = [
-    "document_versions",
-    "messages",
-    "conversations",
-    "temporary_sessions",
-    "users",
-  ].map((table) => db.prepare(`DELETE FROM ${table} WHERE owner_id = ?`));
-  for (const owner of owners) {
-    for (const statement of deletes) statement.run(owner);
-  }
-}
 
 export function activeGuest(owner: string) {
   return getDatabase().prepare(
@@ -162,94 +108,6 @@ export function temporarySessionKey(owner: string, expected?: string) {
     `).run(owner, now, now, now + temporaryLifetime);
     return String(row.session_key);
   });
-}
-
-function getDatabase() {
-  if (database) return database;
-
-  const path = resolve(
-    /* turbopackIgnore: true */ process.env.CHAT_DB_PATH?.trim() ||
-      "data/chat.sqlite3",
-  );
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  const connection = new DatabaseSync(path);
-  try {
-    connection.exec(`
-      PRAGMA busy_timeout = 5000;
-      PRAGMA journal_mode = WAL;
-      BEGIN IMMEDIATE;
-
-      CREATE TABLE IF NOT EXISTS users (
-        owner_id TEXT PRIMARY KEY,
-        type TEXT NOT NULL CHECK (type IN ('guest', 'temporary')),
-        created_at INTEGER NOT NULL,
-        last_active_at INTEGER NOT NULL,
-        expires_at INTEGER NOT NULL,
-        history_key TEXT
-      ) STRICT;
-      CREATE INDEX IF NOT EXISTS users_by_expiry ON users(type, expires_at);
-
-      CREATE TABLE IF NOT EXISTS conversations (
-        owner_id TEXT NOT NULL,
-        id TEXT NOT NULL,
-        agent_id TEXT NOT NULL,
-        updated_at INTEGER NOT NULL,
-        context_id TEXT,
-        pending_task_id TEXT,
-        active_turn TEXT,
-        active_until INTEGER NOT NULL DEFAULT 0,
-        PRIMARY KEY (owner_id, id)
-      ) STRICT;
-
-      CREATE TABLE IF NOT EXISTS messages (
-        sequence INTEGER PRIMARY KEY,
-        owner_id TEXT NOT NULL,
-        conversation_id TEXT NOT NULL,
-        id TEXT NOT NULL,
-        kind TEXT NOT NULL CHECK (kind IN ('user', 'agent', 'error')),
-        text TEXT NOT NULL,
-        document_ref TEXT,
-        UNIQUE (owner_id, conversation_id, id),
-        FOREIGN KEY (owner_id, conversation_id) REFERENCES conversations (owner_id, id)
-      ) STRICT;
-
-      CREATE TABLE IF NOT EXISTS document_versions (
-        owner_id TEXT NOT NULL, conversation_id TEXT NOT NULL, artifact_id TEXT NOT NULL,
-        version INTEGER NOT NULL, text TEXT NOT NULL, source TEXT NOT NULL, created_at INTEGER NOT NULL,
-        PRIMARY KEY (owner_id, conversation_id, artifact_id, version),
-        FOREIGN KEY (owner_id, conversation_id) REFERENCES conversations (owner_id, id)
-      ) STRICT;
-
-      CREATE INDEX IF NOT EXISTS messages_by_conversation
-      ON messages (owner_id, conversation_id, sequence);
-
-      CREATE TABLE IF NOT EXISTS temporary_sessions (
-        owner_id TEXT PRIMARY KEY, session_key TEXT NOT NULL, last_activity INTEGER NOT NULL
-      ) STRICT;
-      CREATE INDEX IF NOT EXISTS temporary_activity ON temporary_sessions(last_activity);
-    `);
-    purgeExpired(connection, latestCleanupTime(Date.now()));
-    connection.exec("COMMIT");
-    database = connection;
-    scheduleCleanup();
-    return connection;
-  } catch (error) {
-    connection.close();
-    throw error;
-  }
-}
-
-function transaction<T>(operation: (db: DatabaseSync) => T) {
-  const db = getDatabase();
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    const result = operation(db);
-    db.exec("COMMIT");
-    return result;
-  } catch (error) {
-    db.exec("ROLLBACK");
-    throw error;
-  }
 }
 
 function getContext(row: ConversationRow): ChatContext | undefined {

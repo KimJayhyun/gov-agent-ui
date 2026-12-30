@@ -350,6 +350,7 @@ function ChatScreen({ appName, logoPath, resetSession }: ChatProps & { resetSess
     <div className={styles.shell} data-document={visible}
       style={{ "--chat-fr": `${100 - panelWidth}fr`, "--doc-fr": `${panelWidth}fr` } as React.CSSProperties}>
       <Sidebar
+        preserveChat={Boolean(drafts.size || editing || pendingConversations.length || activeId)}
         sidebarHistory={sidebarHistory}
         activeId={activeId}
         historyStatus={historyStatus}
