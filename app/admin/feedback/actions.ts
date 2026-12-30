@@ -1,9 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { isRequestStatus } from "../../../lib/request-contract";
-import { clearAdminSession, isAdmin, loginAdmin } from "../../../lib/server/request-admin";
-import { changeRequestStatus } from "../../../lib/server/requests";
+import { isFeedbackStatus } from "../../../lib/feedback-contract";
+import { clearAdminSession, isAdmin, loginAdmin } from "../../../lib/server/feedback-admin";
+import { changeFeedbackStatus } from "../../../lib/server/feedback";
 
 export async function login(_: string, form: FormData) {
   const password = form.get("password");
@@ -22,17 +22,17 @@ export async function updateStatus(_: string, form: FormData) {
   const id = Number(form.get("id"));
   const previous = form.get("previous");
   const status = form.get("status");
-  if (!Number.isSafeInteger(id) || id < 1 || !isRequestStatus(previous) || !isRequestStatus(status)) {
+  if (!Number.isSafeInteger(id) || id < 1 || !isFeedbackStatus(previous) || !isFeedbackStatus(status)) {
     return "접수 번호와 상태를 확인해 주세요.";
   }
   try {
-    if (!changeRequestStatus(id, previous, status)) {
-      return "이미 변경된 요청입니다. 새로고침 후 확인해 주세요.";
+    if (!changeFeedbackStatus(id, previous, status)) {
+      return "이미 변경된 의견입니다. 새로고침 후 확인해 주세요.";
     }
   } catch (error) {
-    console.error("Could not update request status", error);
+    console.error("Could not update feedback status", error);
     return "상태를 저장하지 못했습니다. 다시 시도해 주세요.";
   }
-  revalidatePath("/admin/requests");
+  revalidatePath("/admin/feedback");
   return "";
 }

@@ -1,0 +1,51 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { DatabaseSync } from "node:sqlite";
+import { ensureFeedbackSchema } from "../lib/server/feedback-schema.ts";
+import { isFeedbackStatus, parseFeedback, feedbackLimit } from "../lib/feedback-contract.ts";
+
+test("feedback migration preserves records, status, submission keys and numbering across restarts", t => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec(`
+    CREATE TABLE user_requests (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, category TEXT, content TEXT,
+      created_at TEXT, submission_key TEXT, status TEXT DEFAULT '접수'
+    );
+    CREATE UNIQUE INDEX requests_by_key ON user_requests(submission_key);
+    INSERT INTO user_requests VALUES (42, '기타', '의견', '2026-01-01', 'original', '완료');
+  `);
+  const original = db.prepare("SELECT * FROM user_requests").get();
+  ensureFeedbackSchema(db);
+  ensureFeedbackSchema(db);
+  assert.deepEqual(db.prepare("SELECT * FROM feedback").get(), original);
+  assert.equal(db.prepare("PRAGMA table_info(user_requests)").all().length, 0);
+  const insert = db.prepare("INSERT INTO feedback(submission_key) VALUES (?)");
+  assert.throws(() => insert.run("original"), /UNIQUE/);
+  assert.equal(insert.run("new").lastInsertRowid, 43);
+});
+
+test("only known feedback statuses are accepted from the admin form", () => {
+  for (const status of ["접수", "처리 중", "완료"]) assert.ok(isFeedbackStatus(status));
+  for (const status of [null, "", "삭제", "완료 ", ["접수"]]) assert.equal(isFeedbackStatus(status), false);
+});
+
+function parse(category, content) {
+  const form = new FormData();
+  form.set("category", category);
+  form.set("content", content);
+  return parseFeedback(form);
+}
+
+test("feedback validation rejects unexpected categories, blank text and oversized submissions", () => {
+  assert.ok(parse("unknown", "내용").error);
+  assert.ok(parse("기타", " \t\n").error);
+  assert.ok(parse("오류 신고", "가".repeat(feedbackLimit + 1)).error);
+});
+
+test("feedback validation applies the browser length limit after normalizing line endings", () => {
+  const prefix = "가".repeat(feedbackLimit - 2);
+  assert.deepEqual(parse("기능 제안", ` ${prefix}\r\n끝 `), {
+    category: "기능 제안", content: `${prefix}\n끝`,
+  });
+});

@@ -1,16 +1,16 @@
 import Link from "next/link";
-import { RequestForm } from "./RequestForm";
-import styles from "./requests.module.css";
+import { FeedbackForm } from "./FeedbackForm";
+import styles from "./feedback.module.css";
 
-export const metadata = { title: "요청 보내기" };
+export const metadata = { title: "의견 제출" };
 
-export default function RequestsPage() {
+export default function FeedbackPage() {
   return (
     <main className={styles.page}>
       <div className={styles.container}>
         <Link href="/" className={styles.back}>← 채팅으로 돌아가기</Link>
         <section className={styles.card}>
-          <RequestForm />
+          <FeedbackForm />
         </section>
       </div>
     </main>

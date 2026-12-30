@@ -1,0 +1,19 @@
+export const feedbackCategories = ["기능 제안", "오류 신고", "기타"] as const;
+export const feedbackLimit = 2000;
+export const feedbackStatuses = ["접수", "처리 중", "완료"] as const;
+export type FeedbackStatus = (typeof feedbackStatuses)[number];
+
+export function isFeedbackStatus(value: unknown): value is FeedbackStatus {
+  return feedbackStatuses.some(status => status === value);
+}
+
+export function parseFeedback(data: FormData) {
+  const category = feedbackCategories.find(value => value === data.get("category"));
+  const raw = data.get("content");
+  const content = typeof raw === "string" ? raw.replace(/\r\n/g, "\n").trim() : "";
+  if (!category) return { error: "의견 유형을 선택해 주세요." } as const;
+  if (!content || content.length > feedbackLimit) {
+    return { error: `의견 내용을 1~${feedbackLimit.toLocaleString("ko-KR")}자로 입력해 주세요.` } as const;
+  }
+  return { category, content } as const;
+}

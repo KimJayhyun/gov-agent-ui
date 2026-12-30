@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { requestStatuses, type RequestStatus } from "../../../lib/request-contract";
+import { feedbackStatuses, type FeedbackStatus } from "../../../lib/feedback-contract";
 import { login, updateStatus } from "./actions";
 
 export function LoginForm() {
@@ -16,7 +16,7 @@ export function LoginForm() {
   );
 }
 
-export function StatusForm({ id, status }: { id: number; status: RequestStatus }) {
+export function StatusForm({ id, status }: { id: number; status: FeedbackStatus }) {
   const [selected, setSelected] = useState<string>(status);
   const [error, action, pending] = useActionState(updateStatus, "");
   return (
@@ -25,7 +25,7 @@ export function StatusForm({ id, status }: { id: number; status: RequestStatus }
       <input type="hidden" name="previous" value={status} />
       <select name="status" aria-label={`#${id} 처리 상태`} value={selected}
         disabled={pending} onChange={event => setSelected(event.target.value)}>
-        {requestStatuses.map(value => <option key={value}>{value}</option>)}
+        {feedbackStatuses.map(value => <option key={value}>{value}</option>)}
       </select>
       <button disabled={pending || selected === status}>{pending ? "저장 중…" : "저장"}</button>
       {error && <span role="alert">{error}</span>}

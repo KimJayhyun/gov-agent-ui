@@ -3,6 +3,7 @@ import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+import { ensureFeedbackSchema } from "./feedback-schema";
 import { latestCleanupTime, purgeExpired, scheduleCleanup } from "./chat-retention";
 
 let database: DatabaseSync | undefined;
@@ -18,13 +19,6 @@ export function getDatabase() {
       PRAGMA busy_timeout = 5000;
       PRAGMA journal_mode = WAL;
       BEGIN IMMEDIATE;
-
-      CREATE TABLE IF NOT EXISTS user_requests (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        category TEXT NOT NULL,
-        content TEXT NOT NULL,
-        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-      ) STRICT;
 
       CREATE TABLE IF NOT EXISTS users (
         owner_id TEXT PRIMARY KEY,
@@ -74,14 +68,7 @@ export function getDatabase() {
       ) STRICT;
       CREATE INDEX IF NOT EXISTS temporary_activity ON temporary_sessions(last_activity);
     `);
-    const requests = connection.prepare("PRAGMA table_info(user_requests)").all();
-    if (!requests.some(({ name }) => name === "submission_key")) {
-      connection.exec("ALTER TABLE user_requests ADD COLUMN submission_key TEXT");
-    }
-    if (!requests.some(({ name }) => name === "status")) {
-      connection.exec("ALTER TABLE user_requests ADD COLUMN status TEXT NOT NULL DEFAULT '접수'");
-    }
-    connection.exec("CREATE UNIQUE INDEX IF NOT EXISTS requests_by_key ON user_requests(submission_key)");
+    ensureFeedbackSchema(connection);
     const columns = connection.prepare("PRAGMA table_info(conversations)").all();
     if (!columns.some(({ name }) => name === "agent_id")) {
       connection.exec("ALTER TABLE conversations ADD COLUMN agent_id TEXT");

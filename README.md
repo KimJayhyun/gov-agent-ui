@@ -43,11 +43,13 @@ npm ci --offline --cache ./package/npm-cache --no-audit --no-fund
 
 채팅 화면은 `/api/conversations`에서 대화 이력을 조회하고 `/api/chat`으로 메시지를 전송합니다. 통합 실행은 별도 DB `data/chat-local.sqlite3`를 사용합니다. 통합 실행은 모의 서버 연결 설정을 전달하므로 `.env.local`을 만들 필요가 없습니다. 선택 메뉴에 **일반 안내**와 **문서 안내**가 나타납니다. 채팅창에 `/ask`를 보내면 되묻기를, `/fail`을 보내면 작업 실패를 확인할 수 있습니다.
 
-## 사용자 요청 확인
+## 사용자 의견 확인
 
-채팅 사이드바의 **요청 보내기** 또는 `/requests`에서 접수한 요청은 채팅과 같은 SQLite DB에 저장됩니다. `/admin/requests`에서 최근 요청부터 20건씩 확인하고 **접수**, **처리 중**, **완료** 중 하나를 선택해 저장할 수 있습니다. 기존 요청의 초기 상태는 접수입니다.
+기존 주소 `/requests`와 `/admin/requests`는 새 주소로 이동합니다. 업데이트 후 서버가 DB를 처음 열 때 `user_requests` 테이블을 `feedback`으로 변경합니다. 기존 접수 번호, 내용, 시각과 처리 상태는 유지됩니다. 관리자 로그인 쿠키 경로가 변경되어 처음 한 번은 다시 로그인해야 합니다.
 
-관리자는 개별 계정 없이 공용 비밀번호 하나로 로그인합니다. 프로젝트 루트의 `.env`에서 `REQUEST_ADMIN_PASSWORD=` 뒤에 비밀번호를 입력한 뒤 서버를 재시작합니다. 값이 비어 있으면 관리자 기능이 꺼집니다. 셸 환경 변수나 `.env.development.local`, `.env.local`에 같은 변수가 있으면 해당 값이 우선합니다.
+채팅 사이드바의 **의견 제출** 또는 `/feedback`에서 접수한 의견은 채팅과 같은 SQLite DB에 저장됩니다. `/admin/feedback`에서 최근 의견부터 20건씩 확인하고 **접수**, **처리 중**, **완료** 중 하나를 선택해 저장할 수 있습니다. 기존 의견의 초기 상태는 접수입니다.
+
+관리자는 개별 계정 없이 공용 비밀번호 하나로 로그인합니다. 프로젝트 루트의 `.env`에서 `FEEDBACK_ADMIN_PASSWORD=` 뒤에 비밀번호를 입력한 뒤 서버를 재시작합니다. 값을 비워 두면 관리자 기능이 꺼집니다. 새 변수가 없는 환경에서만 기존 `REQUEST_ADMIN_PASSWORD` 값을 사용합니다. 셸 환경 변수나 `.env.development.local`, `.env.local`에 같은 변수가 있으면 해당 값이 우선합니다.
 
 로그인은 1시간 동안 유지되며 비밀번호를 변경하면 기존 세션은 다음 서버 요청부터 무효가 됩니다. 공용 비밀번호 방식이므로 관리자별 변경 이력은 제공하지 않습니다. 운영 환경에는 개발 환경과 다른 비밀번호를 설정하고 HTTPS를 사용합니다. 다음 명령으로 무작위 비밀번호를 생성할 수 있습니다.
 
@@ -59,16 +61,16 @@ node -p "require('node:crypto').randomBytes(32).toString('base64url')"
 
 ```bash
 # start-local.sh로 실행한 개발 DB
-npm run requests:list -- data/chat-local.sqlite3
+npm run feedback:list -- data/chat-local.sqlite3
 
 # 현재 셸의 CHAT_DB_PATH 또는 기본 data/chat.sqlite3
-npm run requests:list
+npm run feedback:list
 ```
 
 서버에만 설정한 경로(예: `.env.local`)는 명령의 `--` 뒤에 직접 지정합니다. SQLite에서 직접 조회할 때 접수 시각은 UTC입니다.
 
 ```sql
-SELECT id, created_at, category, content, status FROM user_requests ORDER BY id DESC LIMIT 50;
+SELECT id, created_at, category, content, status FROM feedback ORDER BY id DESC LIMIT 50;
 ```
 
 ## agent-work ReAct 질문과 검색

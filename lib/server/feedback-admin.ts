@@ -2,17 +2,17 @@ import "server-only";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 
-const cookieName = "request-admin";
+const cookieName = "feedback-admin";
 const lifetime = 60 * 60;
 const options = {
   httpOnly: true,
   secure: process.env.NODE_ENV === "production",
   sameSite: "strict",
-  path: "/admin/requests",
+  path: "/admin/feedback",
 } as const;
 
 function adminPassword() {
-  return process.env.REQUEST_ADMIN_PASSWORD?.trim();
+  return (process.env.FEEDBACK_ADMIN_PASSWORD ?? process.env.REQUEST_ADMIN_PASSWORD)?.trim();
 }
 
 export function adminConfigured() {
@@ -26,7 +26,7 @@ function matches(a: string, b: string) {
 }
 
 function signature(key: string, expires: string) {
-  return createHmac("sha256", key).update(`request-admin:${expires}`).digest("hex");
+  return createHmac("sha256", key).update(`feedback-admin:${expires}`).digest("hex");
 }
 
 export async function loginAdmin(input: string) {

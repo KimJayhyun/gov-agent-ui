@@ -166,7 +166,7 @@ export function Sidebar({
           {!selection && (
             <Link
               className={styles.requestLink}
-              href="/requests"
+              href="/feedback"
               target={preserveChat ? "_blank" : undefined}
               rel="noopener"
             >
@@ -174,7 +174,7 @@ export function Sidebar({
                 <rect x="2" y="5" width="20" height="14" rx="3" />
                 <path d="m3 7 9 6 9-6" />
               </svg>
-              요청 보내기{preserveChat && " (새 탭)"}
+              의견 제출{preserveChat && " (새 탭)"}
             </Link>
           )}
           {!selection && onRevoke && (
