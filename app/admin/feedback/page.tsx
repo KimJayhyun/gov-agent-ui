@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { feedbackLabels } from "../../../lib/feedback-contract";
 import { adminConfigured, isAdmin } from "../../../lib/server/feedback-admin";
-import { listUserFeedback, pageSize } from "../../../lib/server/feedback";
+import { listUserFeedback } from "../../../lib/server/feedback";
 import { LoginForm, LogoutForm, StatusForm } from "./Forms";
 import styles from "./admin.module.css";
 
@@ -9,8 +9,10 @@ export const metadata = { title: "사용자 의견 관리", robots: { index: fal
 
 export default async function AdminFeedback({ searchParams }: PageProps<"/admin/feedback">) {
   const authorized = await isAdmin();
-  const number = Number((await searchParams).page);
-  const page = Number.isInteger(number) && number > 0 && Number.isSafeInteger(number * pageSize) ? number : 1;
+  const { older, newer } = await searchParams;
+  const value = older ?? newer;
+  const id = typeof value === "string" ? Number(value) : NaN;
+  const direction = older !== undefined ? "older" : "newer";
 
   return (
     <main className={styles.page}>
@@ -21,14 +23,15 @@ export default async function AdminFeedback({ searchParams }: PageProps<"/admin/
       {!adminConfigured() ? (
         <p>서버에 관리자 비밀번호가 설정되지 않았습니다.</p>
       ) : authorized ? (
-        <FeedbackList page={page} />
+        <FeedbackList direction={direction} id={id} />
       ) : <LoginForm />}
     </main>
   );
 }
 
-function FeedbackList({ page }: { page: number }) {
-  const { feedback, hasNext } = listUserFeedback(page);
+function FeedbackList({ direction, id }: { direction: "older" | "newer"; id: number }) {
+  const cursor = Number.isSafeInteger(id) && id > 0 ? { direction, id } : undefined;
+  const { feedback, newerThan, olderThan } = listUserFeedback(cursor);
   return (
     <>
       <p>최근 접수순 · 한국 시간</p>
@@ -44,10 +47,10 @@ function FeedbackList({ page }: { page: number }) {
           <StatusForm key={status} id={id} status={status} />
         </article>
       ))}
-      <nav>
-        {page > 1 && <Link href={`?page=${page - 1}`}>← 이전</Link>}
-        {page} 페이지
-        {hasNext && <Link href={`?page=${page + 1}`}>다음 →</Link>}
+      <nav aria-label="의견 목록 이동">
+        {newerThan && <Link href={`?newer=${newerThan}`}>← 이전</Link>}
+        {cursor && <Link href="/admin/feedback">최신 목록</Link>}
+        {olderThan && <Link href={`?older=${olderThan}`}>다음 →</Link>}
       </nav>
     </>
   );

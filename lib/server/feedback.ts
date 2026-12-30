@@ -24,19 +24,29 @@ type FeedbackRow = {
   status: FeedbackStatus;
 };
 
-export const pageSize = 20;
+const pageSize = 20;
 
-export function listUserFeedback(page: number) {
-  const rows = getDatabase().prepare(`
+export function listUserFeedback(cursor?: { direction: "older" | "newer"; id: number }) {
+  const newer = cursor?.direction === "newer";
+  const range = !cursor ? "" : newer ? "WHERE id > ?" : "WHERE id < ?";
+  const db = getDatabase();
+  const rows = db.prepare(`
     SELECT id, category, json_quote(content) AS content, datetime(created_at, '+9 hours') AS createdAt,
       status, datetime(status_changed_at, '+9 hours') AS statusChangedAt
-    FROM feedback ORDER BY id DESC LIMIT ? OFFSET ?
-  `).all(pageSize + 1, (page - 1) * pageSize) as FeedbackRow[];
+    FROM feedback ${range} ORDER BY id ${newer ? "ASC" : "DESC"} LIMIT ?
+  `).all(...(cursor ? [cursor.id, pageSize] : [pageSize])) as FeedbackRow[];
+  if (newer) rows.reverse();
   // SQLite text reads in Node truncate legacy content at NUL. Decode after reading.
-  const feedback = rows.slice(0, pageSize).map(row => ({
+  const feedback = rows.map(row => ({
     ...row, content: (JSON.parse(row.content) as string).replaceAll("\0", "�"),
   }));
-  return { feedback, hasNext: rows.length > pageSize };
+  const first = rows[0]?.id;
+  const last = rows.at(-1)?.id;
+  return {
+    feedback,
+    newerThan: first && db.prepare("SELECT 1 FROM feedback WHERE id > ? LIMIT 1").get(first) ? first : null,
+    olderThan: last && db.prepare("SELECT 1 FROM feedback WHERE id < ? LIMIT 1").get(last) ? last : null,
+  };
 }
 
 export function changeFeedbackStatus(id: number, previous: FeedbackStatus, status: FeedbackStatus) {

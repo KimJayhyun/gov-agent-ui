@@ -140,4 +140,23 @@ test("feedback submission and admin workflow", { timeout: 60000 }, async t => {
     await admin.reload();
     assert.equal(await row.locator("p").innerText(), "앞�뒤");
   });
+
+  await t.test("new arrivals do not duplicate receipts across pages", async () => {
+    const add = db.prepare("INSERT INTO feedback(category,content) VALUES ('기타',?)");
+    for (let i = 0; i < 40; i++) add.run("의견 " + i);
+    await admin.reload();
+    const ids = () => admin.locator("article strong").allTextContents();
+    const first = await ids();
+    assert.equal(first.length, 20);
+    add.run("새 의견");
+    await admin.getByText("다음 →").click();
+    await admin.waitForURL(/older=/);
+    const second = await ids();
+    assert.equal(new Set([...first, ...second]).size, 40);
+    await admin.getByText("← 이전").click();
+    await admin.waitForURL(/newer=/);
+    assert.deepEqual(await ids(), first);
+    await admin.getByText("최신 목록").click();
+    await row.getByText("새 의견").waitFor();
+  });
 });
