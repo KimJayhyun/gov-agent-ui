@@ -45,17 +45,9 @@ npm ci --offline --cache ./package/npm-cache --no-audit --no-fund
 
 ## 사용자 의견 확인
 
-신규 의견 접수는 DB 전체에서 최근 60초간 최대 60건이며 아래 프록시 설정을 사용하면 IP별 5건으로도 제한됩니다. 같은 제출 키와 동일한 본문·유형으로 재시도하면 횟수를 차감하지 않고 기존 접수 번호를 반환합니다.
+채팅 사이드바의 **의견 제출** 또는 `/feedback`에서 접수한 의견은 채팅과 같은 SQLite DB에 저장됩니다. `/admin/feedback`에서 최근 의견부터 20건씩 확인하고 **접수**, **처리 중**, **완료** 중 하나를 선택해 저장할 수 있습니다. 새로 접수한 의견의 초기 상태는 접수입니다.
 
-관리자 로그인 시도는 성공 여부와 관계없이 DB 전체에서 최근 60초간 최대 10회입니다. 신뢰하는 프록시가 `X-Real-IP`를 실제 접속 IP 하나로 덮어쓰고 서버에 직접 접속할 수 없는 경우 `FEEDBACK_TRUST_PROXY=1`로 IP별 5회 제한도 적용할 수 있습니다. 이때 제한용 테이블에는 IP 해시가 기록되며 60초가 지난 기록은 다음 시도 때 정리됩니다.
-
-의견 스키마 변경은 `feedback_migrations`에 버전별로 기록합니다. 구버전으로 되돌린 후 두 테이블이 공존하면 접수 번호 충돌을 피하기 위해 `feedback`만 사용하고 `user_requests`는 원본 그대로 보존합니다. 이 경우 이전 테이블에 별도로 접수된 의견이 있는지 확인합니다.
-
-의견 접수와 관리자 기능을 검증할 때는 `npm run build` 후 `npm run test:feedback`을 실행합니다. Chrome 또는 `CHROME_PATH`에 지정된 브라우저와 임시 DB, 테스트 전용 비밀번호를 사용합니다.
-
-기존 주소 `/requests`와 `/admin/requests`는 새 주소로 이동합니다. 업데이트 후 서버가 DB를 처음 열 때 `user_requests` 테이블을 `feedback`으로 변경합니다. 기존 접수 번호, 내용, 시각과 처리 상태는 유지됩니다. 관리자 로그인 쿠키 경로가 변경되어 처음 한 번은 다시 로그인해야 합니다.
-
-채팅 사이드바의 **의견 제출** 또는 `/feedback`에서 접수한 의견은 채팅과 같은 SQLite DB에 저장됩니다. `/admin/feedback`에서 최근 의견부터 20건씩 확인하고 **접수**, **처리 중**, **완료** 중 하나를 선택해 저장할 수 있습니다. 기존 의견의 초기 상태는 접수입니다.
+### 관리자 로그인
 
 관리자는 개별 계정 없이 공용 비밀번호 하나로 로그인합니다. 프로젝트 루트의 `.env`에서 `FEEDBACK_ADMIN_PASSWORD=` 뒤에 비밀번호를 입력한 뒤 서버를 재시작합니다. 값을 비워 두면 관리자 기능이 꺼집니다. 새 변수가 없는 환경에서만 기존 `REQUEST_ADMIN_PASSWORD` 값을 사용합니다. 셸 환경 변수나 `.env.development.local`, `.env.local`에 같은 변수가 있으면 해당 값이 우선합니다.
 
@@ -64,6 +56,14 @@ npm ci --offline --cache ./package/npm-cache --no-audit --no-fund
 ```bash
 node -p "require('node:crypto').randomBytes(32).toString('base64url')"
 ```
+
+### 횟수 제한
+
+신규 의견 접수는 DB 전체에서 최근 60초간 최대 60건이며 아래 프록시 설정을 사용하면 IP별 5건으로도 제한됩니다. 같은 제출 키와 동일한 본문·유형으로 재시도하면 횟수를 차감하지 않고 기존 접수 번호를 반환합니다.
+
+관리자 로그인 시도는 성공 여부와 관계없이 DB 전체에서 최근 60초간 최대 10회입니다. 신뢰하는 프록시가 `X-Real-IP`를 실제 접속 IP 하나로 덮어쓰고 서버에 직접 접속할 수 없는 경우 `FEEDBACK_TRUST_PROXY=1`로 IP별 5회 제한도 적용할 수 있습니다. 이때 제한용 테이블에는 IP 해시가 기록되며 60초가 지난 기록은 다음 시도 때 정리됩니다.
+
+### 서버에서 조회하기
 
 서버의 프로젝트 루트에서 아래 명령으로 최근 50건을 읽기 전용으로 조회할 수도 있습니다. 접수 시각은 한국 시간으로 표시합니다.
 
@@ -90,6 +90,20 @@ npm run feedback:retention -- --db data/chat-local.sqlite3 --days 180
 ```
 
 같은 명령 끝에 `--apply`를 추가하면 실행 시점에 조건을 충족하는 의견이 영구 삭제됩니다. 대상은 마지막 상태 변경 시각이 기록된 완료 의견뿐입니다. 접수·처리 중인 의견과 완료 시각을 모르는 이전 의견은 보존됩니다.
+
+### 기존 데이터 이전
+
+기존 주소 `/requests`와 `/admin/requests`는 새 주소로 이동합니다. 업데이트 후 서버가 DB를 처음 열 때 `user_requests` 테이블을 `feedback`으로 변경합니다. 기존 접수 번호, 내용, 시각과 처리 상태는 유지됩니다. 관리자 로그인 쿠키 경로가 변경되어 처음 한 번은 다시 로그인해야 합니다.
+
+의견 스키마 변경은 `feedback_migrations`에 버전별로 기록합니다. 구버전으로 되돌린 후 두 테이블이 공존하면 접수 번호 충돌을 피하기 위해 `feedback`만 사용하고 `user_requests`는 원본 그대로 보존합니다. 이 경우 이전 테이블에 별도로 접수된 의견이 있는지 확인합니다.
+
+### 코드 구성과 테스트
+
+사용자 화면과 관리자 화면은 각각 `app/feedback/`, `app/admin/feedback/`에 있습니다. 두 화면이 공유하는 입력 규칙과 상태명은 `lib/feedback/contract.ts`에서 관리합니다.
+
+서버 코드는 `lib/feedback/server/`에 모았습니다. `admin.ts`는 로그인과 세션, `client-id.ts`와 `rate-limit.ts`는 접속자 식별과 횟수 제한을 담당합니다. 의견 조회와 저장 쿼리는 `repository.ts`, 스키마 변경은 `schema.ts`에 있습니다. 공통 SQLite 연결과 트랜잭션은 `lib/server/database.ts`에서 관리합니다.
+
+운영 명령과 테스트는 `scripts/feedback/`에 있습니다. `npm test`에 의견 단위 테스트가 포함됩니다. 의견 접수와 관리자 기능을 검증할 때는 `npm run build` 후 `npm run test:feedback`을 실행합니다. Chrome 또는 `CHROME_PATH`에 지정된 브라우저와 임시 DB, 테스트 전용 비밀번호를 사용합니다.
 
 ## agent-work ReAct 질문과 검색
 
