@@ -25,6 +25,7 @@ export async function updateStatus(form: FormData) {
   if (!Number.isSafeInteger(id) || id < 1 || !isFeedbackStatus(previous) || !isFeedbackStatus(status)) {
     return "접수 번호와 상태를 확인해 주세요.";
   }
+  if (previous === status) return "변경할 상태를 선택해 주세요.";
   try {
     if (!changeFeedbackStatus(id, previous, status)) {
       return "이미 변경된 의견입니다. 새로고침 후 확인해 주세요.";

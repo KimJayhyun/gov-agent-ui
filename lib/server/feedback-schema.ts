@@ -49,7 +49,11 @@ function encodeStatus(db: DatabaseSync) {
 
 // Append migrations in order. Chat and feedback share the same SQLite file,
 // so PRAGMA user_version cannot track the feedback schema independently.
-const migrations = [createFeedback, encodeStatus];
+const migrations = [
+  createFeedback,
+  encodeStatus,
+  (db: DatabaseSync) => db.exec("ALTER TABLE feedback ADD COLUMN status_changed_at TEXT"),
+];
 
 // The caller owns the database initialization transaction.
 export function ensureFeedbackSchema(db: DatabaseSync) {

@@ -33,13 +33,13 @@ function FeedbackList({ page }: { page: number }) {
     <>
       <p>최근 접수순 · 한국 시간</p>
       {feedback.length === 0 && <p>표시할 의견이 없습니다.</p>}
-      {feedback.map(({ id, category, createdAt, content, status }) => (
+      {feedback.map(({ id, category, createdAt, statusChangedAt, content, status }) => (
         <article key={id}>
           <header>
             <strong>#{id} · {category}</strong>
             <span data-status={status}>{feedbackLabels[status]}</span>
           </header>
-          <small>{createdAt}</small>
+          <small>접수 {createdAt}{statusChangedAt && ` · 마지막 상태 변경 ${statusChangedAt}`}</small>
           <p>{content}</p>
           <StatusForm key={status} id={id} status={status} />
         </article>

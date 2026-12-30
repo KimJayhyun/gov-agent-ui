@@ -74,7 +74,7 @@ npm run feedback:list
 서버에만 설정한 경로(예: `.env.local`)는 명령의 `--` 뒤에 직접 지정합니다. SQLite에서 직접 조회할 때 접수 시각은 UTC입니다. 상태 코드는 `received`(접수), `processing`(처리 중), `completed`(완료)입니다.
 
 ```sql
-SELECT id, created_at, category, content, status FROM feedback ORDER BY id DESC LIMIT 50;
+SELECT id, created_at, category, content, status, status_changed_at FROM feedback ORDER BY id DESC LIMIT 50;
 ```
 
 ## agent-work ReAct 질문과 검색

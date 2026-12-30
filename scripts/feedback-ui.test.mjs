@@ -90,6 +90,9 @@ test("feedback submission and admin workflow", { timeout: 60000 }, async t => {
     await stale.goto("/admin/feedback");
     await change("처리 중");
     await row.locator('[data-status="processing"]').waitFor();
+    const changed = db.prepare("SELECT datetime(status_changed_at, '+9 hours') AS time FROM feedback WHERE id=1").get();
+    assert.ok(changed.time);
+    assert.ok((await row.locator("small").innerText()).includes("마지막 상태 변경 " + changed.time));
     await stale.locator("select").selectOption({ label: "완료" });
     await stale.locator("article button").click();
     await stale.getByText(/이미 변경/).waitFor();

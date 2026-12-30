@@ -20,6 +20,7 @@ type FeedbackRow = {
   category: string;
   content: string;
   createdAt: string;
+  statusChangedAt: string | null;
   status: FeedbackStatus;
 };
 
@@ -27,7 +28,8 @@ export const pageSize = 20;
 
 export function listUserFeedback(page: number) {
   const rows = getDatabase().prepare(`
-    SELECT id, category, json_quote(content) AS content, datetime(created_at, '+9 hours') AS createdAt, status
+    SELECT id, category, json_quote(content) AS content, datetime(created_at, '+9 hours') AS createdAt,
+      status, datetime(status_changed_at, '+9 hours') AS statusChangedAt
     FROM feedback ORDER BY id DESC LIMIT ? OFFSET ?
   `).all(pageSize + 1, (page - 1) * pageSize) as FeedbackRow[];
   // SQLite text reads in Node truncate legacy content at NUL. Decode after reading.
@@ -39,6 +41,6 @@ export function listUserFeedback(page: number) {
 
 export function changeFeedbackStatus(id: number, previous: FeedbackStatus, status: FeedbackStatus) {
   return getDatabase().prepare(
-    "UPDATE feedback SET status = ? WHERE id = ? AND status = ?",
+    "UPDATE feedback SET status = ?, status_changed_at = CURRENT_TIMESTAMP WHERE id = ? AND status = ?",
   ).run(status, id, previous).changes === 1;
 }

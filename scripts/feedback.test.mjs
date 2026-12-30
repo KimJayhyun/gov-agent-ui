@@ -18,8 +18,10 @@ test("feedback migration preserves records, status, submission keys and numberin
   const original = db.prepare("SELECT * FROM user_requests").get();
   ensureFeedbackSchema(db);
   ensureFeedbackSchema(db);
-  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM feedback_migrations").get().n, 2);
-  assert.deepEqual({ ...db.prepare("SELECT * FROM feedback").get() }, { ...original, status: "completed" });
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM feedback_migrations").get().n, 3);
+  assert.deepEqual({ ...db.prepare("SELECT * FROM feedback").get() }, {
+    ...original, status: "completed", status_changed_at: null,
+  });
   assert.equal(db.prepare("PRAGMA table_info(user_requests)").all().length, 0);
   const insert = db.prepare("INSERT INTO feedback(submission_key) VALUES (?)");
   assert.throws(() => insert.run("original"), /UNIQUE/);
