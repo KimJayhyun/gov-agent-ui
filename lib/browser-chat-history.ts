@@ -95,15 +95,6 @@ export async function revokeHistoryConsent(identity: ChatSession) {
     operation: "revokeConsent", consent: false,
   }, identity);
   if (result.revoked !== true) throw new Error(historyError);
-  try {
-    const storage = window.localStorage;
-    for (let index = storage.length - 1; index >= 0; index--) {
-      const key = storage.key(index);
-      if (key?.startsWith(legacyPrefix)) storage.removeItem(key);
-    }
-  } catch {
-    window.alert("쿠키와 서버 기록을 삭제했습니다. 이전 브라우저 기록은 사이트 데이터 설정에서 삭제해 주세요.");
-  }
 }
 
 export async function deleteConversations(identity: ChatSession, conversationIds: string[]) {
