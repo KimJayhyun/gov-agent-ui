@@ -1,18 +1,20 @@
 import "server-only";
 import type { FeedbackStatus } from "../feedback-contract";
-import { getDatabase } from "./database";
+import { getDatabase, transaction } from "./database";
+import { takeFeedbackSlot } from "./feedback-limits";
 
-export function saveUserFeedback(category: string, content: string, key: string) {
-  const db = getDatabase();
-  db.prepare(`
-    INSERT INTO feedback (category, content, submission_key) VALUES (?, ?, ?)
-    ON CONFLICT(submission_key) DO NOTHING
-  `).run(category, content, key);
-  const row = db.prepare(`
-    SELECT id FROM feedback WHERE submission_key = ? AND category = ? AND content = ?
-  `).get(key, category, content);
-  if (!row) throw new Error("Feedback submission key conflict");
-  return String(row.id);
+export function saveUserFeedback(category: string, content: string, key: string, client: string | null) {
+  return transaction(db => {
+    const previous = db.prepare(`
+      SELECT id FROM feedback WHERE submission_key = ? AND category = ? AND content = ?
+    `).get(key, category, content);
+    if (previous) return String(previous.id);
+    if (!takeFeedbackSlot(db, "submit", client)) return null;
+    const saved = db.prepare(`
+      INSERT INTO feedback (category, content, submission_key) VALUES (?, ?, ?)
+    `).run(category, content, key);
+    return String(saved.lastInsertRowid);
+  });
 }
 
 type FeedbackRow = {

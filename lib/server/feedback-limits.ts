@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 const limits = {
   login: { total: 10, client: 5 },
+  submit: { total: 60, client: 5 },
 };
 
 // Check and record in the caller's write transaction. Do not extend a block on rejection.

@@ -171,4 +171,26 @@ test("feedback submission and admin workflow", { timeout: 60000 }, async t => {
     await login(password);
     await row.waitFor();
   });
+
+  await t.test("a full submission window allows retries and preserves blocked drafts", async () => {
+    await page.goto("/feedback");
+    await page.fill("#content", "마지막 접수");
+    await page.route("**/feedback", loseResponse, { times: 1 });
+    await page.click("form button");
+    await page.locator("form [role=alert]").waitFor();
+    const add = db.prepare("INSERT INTO feedback_attempts(operation, occurred_at) VALUES ('submit',?)");
+    for (let i = 0; i < 60; i++) add.run(Date.now());
+    await page.click("form button");
+    await page.locator("div[role=status]").waitFor();
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM feedback WHERE content='마지막 접수'").get().n, 1);
+    await page.goto("/feedback");
+    await page.fill("#content", "입력 유지");
+    await page.click("form button");
+    await page.getByText(/접수가 많습니다/).waitFor();
+    assert.equal(await page.inputValue("#content"), "입력 유지");
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM feedback WHERE content='입력 유지'").get().n, 0);
+    db.exec("UPDATE feedback_attempts SET occurred_at = 0 WHERE operation='submit'");
+    await page.click("form button");
+    await page.locator("div[role=status]").waitFor();
+  });
 });
