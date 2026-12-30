@@ -19,7 +19,7 @@ export default async function AdminRequests({ searchParams }: PageProps<"/admin/
         {authorized && <form action={logout}><button>로그아웃</button></form>}
       </header>
       {!adminConfigured() ? (
-        <p>서버에 관리자 키가 설정되지 않았습니다.</p>
+        <p>서버에 관리자 비밀번호가 설정되지 않았습니다.</p>
       ) : authorized ? (
         <RequestList page={page} />
       ) : <LoginForm />}

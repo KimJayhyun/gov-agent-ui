@@ -8,7 +8,7 @@ export function LoginForm() {
   const [error, action, pending] = useActionState(login, "");
   return (
     <form action={action}>
-      <input name="key" type="password" aria-label="관리자 키" placeholder="관리자 키"
+      <input name="password" type="password" aria-label="관리자 비밀번호" placeholder="관리자 비밀번호"
         autoComplete="current-password" required />
       <button disabled={pending}>로그인</button>
       {error && <span role="alert">{error}</span>}

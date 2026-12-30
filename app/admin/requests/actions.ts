@@ -6,8 +6,10 @@ import { clearAdminSession, isAdmin, loginAdmin } from "../../../lib/server/requ
 import { changeRequestStatus } from "../../../lib/server/requests";
 
 export async function login(_: string, form: FormData) {
-  const key = form.get("key");
-  if (typeof key !== "string" || !(await loginAdmin(key))) return "관리자 키를 확인해 주세요.";
+  const password = form.get("password");
+  if (typeof password !== "string" || !(await loginAdmin(password))) {
+    return "관리자 비밀번호를 확인해 주세요.";
+  }
   return "";
 }
 
