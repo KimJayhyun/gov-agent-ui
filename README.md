@@ -43,6 +43,24 @@ npm ci --offline --cache ./package/npm-cache --no-audit --no-fund
 
 채팅 화면은 `/api/conversations`에서 대화 이력을 조회하고 `/api/chat`으로 메시지를 전송합니다. 통합 실행은 별도 DB `data/chat-local.sqlite3`를 사용합니다. 통합 실행은 모의 서버 연결 설정을 전달하므로 `.env.local`을 만들 필요가 없습니다. 선택 메뉴에 **일반 안내**와 **문서 안내**가 나타납니다. 채팅창에 `/ask`를 보내면 되묻기를, `/fail`을 보내면 작업 실패를 확인할 수 있습니다.
 
+## 사용자 요청 확인
+
+채팅 사이드바의 **요청 보내기** 또는 `/requests`에서 접수한 요청은 채팅과 같은 SQLite DB에 저장됩니다. 관리자 웹 화면은 없습니다. 서버의 프로젝트 루트에서 아래 명령으로 최근 50건을 읽기 전용으로 조회합니다. 접수 시각은 한국 시간으로 표시합니다.
+
+```bash
+# start-local.sh로 실행한 개발 DB
+npm run requests:list -- data/chat-local.sqlite3
+
+# 현재 셸의 CHAT_DB_PATH 또는 기본 data/chat.sqlite3
+npm run requests:list
+```
+
+서버에만 설정한 경로(예: `.env.local`)는 명령의 `--` 뒤에 직접 지정합니다. SQLite에서 직접 조회할 때 접수 시각은 UTC입니다.
+
+```sql
+SELECT id, created_at, category, content FROM user_requests ORDER BY id DESC LIMIT 50;
+```
+
 ## agent-work ReAct 질문과 검색
 
 `agent-work`의 기본 ReAct 서버를 실행합니다. 로컬 구성은 해당 저장소의 `LOCAL.md`를 따릅니다. UI의 `.env.local`에 다음 값을 넣고 UI를 시작하면 새 대화에서 **CLABI Agent**가 기본으로 선택됩니다.

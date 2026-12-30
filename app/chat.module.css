@@ -164,6 +164,24 @@
   display: none;
 }
 
+.requestLink {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.55rem;
+  margin-top: auto;
+  padding: 1rem 1.25rem;
+  border-top: 1px solid var(--line);
+  color: var(--secondary);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.requestLink:hover {
+  background: var(--soft);
+  color: var(--accent-deep);
+}
+
 .historyToolbar {
   display: flex;
   align-items: center;
@@ -212,7 +230,7 @@
 
 .revokeConsent {
   flex: none;
-  margin: auto 0.875rem max(0.75rem, env(safe-area-inset-bottom));
+  margin: 0 0.875rem max(0.75rem, env(safe-area-inset-bottom));
   padding: 0.875rem 0.5rem;
   border: 0;
   border-top: 1px solid var(--line);

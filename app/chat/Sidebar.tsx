@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { useState, type KeyboardEvent } from "react";
 import type { Conversation } from "../../lib/chat-history";
 import type { SidebarControls } from "./useSidebar";
@@ -11,6 +12,7 @@ const emptyHistoryMessages = {
 };
 
 type SidebarProps = {
+  preserveChat: boolean;
   sidebarHistory: Conversation[];
   activeId: string | null;
   historyStatus: keyof typeof emptyHistoryMessages;
@@ -22,6 +24,7 @@ type SidebarProps = {
 };
 
 export function Sidebar({
+  preserveChat,
   sidebarHistory,
   activeId,
   historyStatus,
@@ -160,6 +163,20 @@ export function Sidebar({
               </p>
             )}
           </nav>
+          {!selection && (
+            <Link
+              className={styles.requestLink}
+              href="/requests"
+              target={preserveChat ? "_blank" : undefined}
+              rel="noopener"
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true">
+                <rect x="2" y="5" width="20" height="14" rx="3" />
+                <path d="m3 7 9 6 9-6" />
+              </svg>
+              요청 보내기{preserveChat && " (새 탭)"}
+            </Link>
+          )}
           {!selection && onRevoke && (
             <button className={styles.revokeConsent} type="button" disabled={clearing} onClick={onRevoke}>
               쿠키 저장 동의 철회
