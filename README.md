@@ -45,6 +45,8 @@ npm ci --offline --cache ./package/npm-cache --no-audit --no-fund
 
 ## 사용자 의견 확인
 
+의견 접수와 관리자 기능을 검증할 때는 `npm run build` 후 `npm run test:feedback`을 실행합니다. Chrome 또는 `CHROME_PATH`에 지정된 브라우저와 임시 DB, 테스트 전용 비밀번호를 사용합니다.
+
 기존 주소 `/requests`와 `/admin/requests`는 새 주소로 이동합니다. 업데이트 후 서버가 DB를 처음 열 때 `user_requests` 테이블을 `feedback`으로 변경합니다. 기존 접수 번호, 내용, 시각과 처리 상태는 유지됩니다. 관리자 로그인 쿠키 경로가 변경되어 처음 한 번은 다시 로그인해야 합니다.
 
 채팅 사이드바의 **의견 제출** 또는 `/feedback`에서 접수한 의견은 채팅과 같은 SQLite DB에 저장됩니다. `/admin/feedback`에서 최근 의견부터 20건씩 확인하고 **접수**, **처리 중**, **완료** 중 하나를 선택해 저장할 수 있습니다. 기존 의견의 초기 상태는 접수입니다.

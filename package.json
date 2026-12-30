@@ -14,6 +14,7 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test:documents": "node --test scripts/document-api.test.mjs",
     "test:qa": "node scripts/chat-qa.mjs",
+    "test:feedback": "node --test scripts/feedback-ui.test.mjs",
     "test": "node --experimental-strip-types --test scripts/answer-math.test.mjs scripts/test-chat-stream.mjs scripts/feedback.test.mjs"
   },
   "dependencies": {

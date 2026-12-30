@@ -1,0 +1,100 @@
+// Run against a production build with a disposable database and password.
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { mkdtemp, rm } from "node:fs/promises";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import test from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import { chromium } from "playwright-core";
+
+test("feedback submission and admin workflow", { timeout: 60000 }, async t => {
+  const dir = await mkdtemp(join(tmpdir(), "gov-feedback-"));
+  const path = join(dir, "feedback.sqlite");
+  const password = randomUUID();
+  const probe = createServer().listen(0, "127.0.0.1");
+  await once(probe, "listening");
+  const port = probe.address().port;
+  await new Promise(resolve => probe.close(resolve));
+  const base = "http://127.0.0.1:" + port;
+  const ui = spawn(process.execPath, [
+    "node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", String(port),
+  ], {
+    env: { ...process.env, CHAT_DB_PATH: path, FEEDBACK_ADMIN_PASSWORD: password },
+    stdio: "inherit", windowsHide: true,
+  });
+  let browser, db;
+  t.after(async () => {
+    await browser?.close();
+    db?.close();
+    if (ui.exitCode === null && !ui.signalCode) {
+      const stopped = once(ui, "exit");
+      ui.kill();
+      await stopped;
+    }
+    await rm(dir, { recursive: true, force: true, maxRetries: 3 });
+  });
+  for (let i = 0; i < 100; i++) {
+    if (await fetch(base + "/feedback").then(r => r.ok, () => false)) break;
+    if (i === 99 || ui.exitCode !== null) throw Error("Feedback test server failed to start");
+    await sleep(100);
+  }
+  browser = await chromium.launch(process.env.CHROME_PATH
+    ? { executablePath: process.env.CHROME_PATH } : { channel: "chrome" });
+  const context = await browser.newContext({ baseURL: base });
+  context.setDefaultTimeout(5000);
+  const page = await context.newPage();
+  const admin = await context.newPage();
+  const row = admin.locator("article").first();
+  const login = async value => {
+    await admin.fill("input[name=password]", value);
+    await admin.click("form button");
+  };
+  const change = async status => {
+    await row.locator("select").selectOption({ label: status });
+    await row.locator("button").click();
+  };
+
+  await t.test("submission is stored once and returns a receipt", async () => {
+    await page.goto("/requests");
+    assert.equal(page.url(), base + "/feedback");
+    await page.fill("#content", "  ");
+    assert.ok(await page.locator("form button").isDisabled());
+    await page.getByLabel("오류 신고").check();
+    await page.fill("#content", "  첫 줄\n둘째 줄  ");
+    await page.click("form button");
+    await page.getByText("#1", { exact: true }).waitFor();
+    db = new DatabaseSync(path);
+    assert.deepEqual(db.prepare("SELECT id, category, content, status FROM feedback").all().map(r => ({ ...r })), [
+      { id: 1, category: "오류 신고", content: "첫 줄\n둘째 줄", status: "접수" },
+    ]);
+  });
+
+  await t.test("admin login, update, stale write, logout and expired session", async () => {
+    await admin.goto("/admin/requests");
+    assert.equal(admin.url(), base + "/admin/feedback");
+    assert.equal(await admin.locator("article").count(), 0);
+    await login("wrong");
+    await admin.locator("form [role=alert]").waitFor();
+    await login(password);
+    await row.waitFor();
+    const stale = await context.newPage();
+    await stale.goto("/admin/feedback");
+    await change("처리 중");
+    await row.locator('[data-status="처리 중"]').waitFor();
+    await stale.locator("select").selectOption({ label: "완료" });
+    await stale.locator("article button").click();
+    await stale.getByText(/이미 변경/).waitFor();
+    await admin.getByRole("button", { name: "로그아웃" }).click();
+    await admin.locator("[name=password]").waitFor();
+    await stale.locator("article button").click();
+    await stale.getByText(/로그인이 만료/).waitFor();
+    await stale.close();
+    await login(password);
+    await row.locator('[data-status="처리 중"]').waitFor();
+  });
+});
