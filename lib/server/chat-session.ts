@@ -4,12 +4,11 @@ import type { NextRequest, NextResponse } from "next/server";
 import { activeGuest, createGuest, guestLifetimeSeconds, touchGuest, temporarySessionKey } from "./chat-history";
 
 const cookieName = "gov-agent-history-consented";
-const legacyCookieName = "gov-agent-history";
 const sessionPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const temporaryPattern = /^[a-f0-9]{32}$/;
 
-function readCookieOwner(request: NextRequest, name: string) {
-  const owner = request.cookies.get(name)?.value;
+function readCookieOwner(request: NextRequest) {
+  const owner = request.cookies.get(cookieName)?.value;
   return owner && sessionPattern.test(owner) ? owner : undefined;
 }
 
@@ -21,19 +20,15 @@ function readTemporaryOwner(request: NextRequest) {
 }
 
 export function rememberSession(request: NextRequest, response: NextResponse) {
-  const cookieOwner = readCookieOwner(request, cookieName);
-  const previous = cookieOwner ?? readCookieOwner(request, legacyCookieName);
+  const previous = readCookieOwner(request);
   const owner = previous && activeGuest(previous) ? previous : randomUUID();
   if (owner !== previous) createGuest(owner);
   else if (!touchGuest(owner)) throw new Error("Guest session expired");
   setGuestCookie(request, response, owner);
-  if (request.cookies.has(legacyCookieName))
-    response.cookies.delete(legacyCookieName);
 }
 
 export function forgetGuest(response: NextResponse) {
   response.cookies.delete(cookieName);
-  response.cookies.delete(legacyCookieName);
   return response;
 }
 
@@ -60,7 +55,7 @@ export function readSession(request: NextRequest, expected?: string) {
     if (key) return { owner: temporary, session: "temporary", key };
     return;
   }
-  const owner = readCookieOwner(request, cookieName);
+  const owner = readCookieOwner(request);
   if (!owner) return;
   const guest = activeGuest(owner);
   if (!guest) return;

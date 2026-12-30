@@ -10,7 +10,7 @@ import type { ChatContext, Conversation, DocumentRef, DocumentVersion, Entry } f
 
 type ConversationRow = {
   id: string;
-  agent_id: string | null;
+  agent_id: string;
   updated_at: number;
   context_id: string | null;
   pending_task_id: string | null;
@@ -183,14 +183,15 @@ function getDatabase() {
         type TEXT NOT NULL CHECK (type IN ('guest', 'temporary')),
         created_at INTEGER NOT NULL,
         last_active_at INTEGER NOT NULL,
-        expires_at INTEGER
+        expires_at INTEGER NOT NULL,
+        history_key TEXT
       ) STRICT;
       CREATE INDEX IF NOT EXISTS users_by_expiry ON users(type, expires_at);
 
       CREATE TABLE IF NOT EXISTS conversations (
         owner_id TEXT NOT NULL,
         id TEXT NOT NULL,
-        agent_id TEXT,
+        agent_id TEXT NOT NULL,
         updated_at INTEGER NOT NULL,
         context_id TEXT,
         pending_task_id TEXT,
@@ -206,6 +207,7 @@ function getDatabase() {
         id TEXT NOT NULL,
         kind TEXT NOT NULL CHECK (kind IN ('user', 'agent', 'error')),
         text TEXT NOT NULL,
+        document_ref TEXT,
         UNIQUE (owner_id, conversation_id, id),
         FOREIGN KEY (owner_id, conversation_id) REFERENCES conversations (owner_id, id)
       ) STRICT;
@@ -224,33 +226,7 @@ function getDatabase() {
         owner_id TEXT PRIMARY KEY, session_key TEXT NOT NULL, last_activity INTEGER NOT NULL
       ) STRICT;
       CREATE INDEX IF NOT EXISTS temporary_activity ON temporary_sessions(last_activity);
-      INSERT OR IGNORE INTO temporary_sessions
-        SELECT owner_id, lower(hex(randomblob(16))), MAX(updated_at)
-        FROM conversations WHERE owner_id GLOB 'temporary:*' GROUP BY owner_id;
-
-      INSERT OR IGNORE INTO users (owner_id, type, created_at, last_active_at, expires_at)
-        SELECT owner_id, 'guest', MIN(updated_at), MAX(updated_at), NULL
-        FROM conversations WHERE owner_id NOT GLOB 'temporary:*' GROUP BY owner_id;
-      UPDATE users SET expires_at = last_active_at + ${guestLifetimeSeconds * 1000}
-        WHERE type = 'guest' AND expires_at IS NULL;
-      INSERT OR IGNORE INTO users (owner_id, type, created_at, last_active_at, expires_at)
-        SELECT owner_id, 'temporary', last_activity, last_activity, last_activity + ${temporaryLifetime}
-        FROM temporary_sessions;
     `);
-    const users = connection.prepare("PRAGMA table_info(users)").all();
-    if (!users.some(({ name }) => name === "history_key")) {
-      connection.exec("ALTER TABLE users ADD COLUMN history_key TEXT");
-    }
-    const columns = connection
-      .prepare("PRAGMA table_info(conversations)")
-      .all();
-    if (!columns.some(({ name }) => name === "agent_id")) {
-      connection.exec("ALTER TABLE conversations ADD COLUMN agent_id TEXT");
-    }
-    const messages = connection.prepare("PRAGMA table_info(messages)").all();
-    if (!messages.some(({ name }) => name === "document_ref")) {
-      connection.exec("ALTER TABLE messages ADD COLUMN document_ref TEXT");
-    }
     purgeExpired(connection, latestCleanupTime(Date.now()));
     connection.exec("COMMIT");
     database = connection;
@@ -286,7 +262,7 @@ function toConversation(row: ConversationRow, entries: Entry[], owner?: string):
   if (!first) return;
 
   return {
-    id: row.id, agentId: row.agent_id ?? undefined, updatedAt: row.updated_at,
+    id: row.id, agentId: row.agent_id, updatedAt: row.updated_at,
     context: getContext(row), entries: [first, ...rest],
     hasDocuments: row.has_documents === 1 || undefined,
     documents: owner && row.agent_id === reactId ? readDocuments(getDatabase(), owner, row.id) : undefined,
@@ -388,20 +364,19 @@ export function saveDocument(owner: string, id: string, ref: DocumentRef, change
   });
 }
 
-export function beginTurn(owner: string, key: string, { id, turn, message, agentId, defaultAgentId, timeoutMs, document }: {
+export function beginTurn(owner: string, key: string, { id, turn, message, agentId, timeoutMs, document }: {
   document?: DocumentRef;
   id: string;
   turn: string;
   message: string;
   agentId: string;
-  defaultAgentId: string | undefined;
   timeoutMs: number;
 }) {
   return transaction((db) => {
     if (!currentHistory(db, owner, key)) return { state: "changed" } as const;
     const now = Date.now();
     const row = readConversation(db, owner, id);
-    if (row && (row.agent_id ?? defaultAgentId) !== agentId) return { state: "agent_mismatch" } as const;
+    if (row && row.agent_id !== agentId) return { state: "agent_mismatch" } as const;
     const reference = document ? JSON.stringify([document.artifactId, document.version]) : null;
     const turnMessages = db.prepare(`
       SELECT id, (text = ? AND document_ref IS ?) AS matches FROM messages WHERE owner_id = ? AND conversation_id = ?
@@ -424,8 +399,7 @@ export function beginTurn(owner: string, key: string, { id, turn, message, agent
       ON CONFLICT (owner_id, id) DO UPDATE SET
         updated_at = MAX(conversations.updated_at + 1, excluded.updated_at),
         active_turn = excluded.active_turn,
-        active_until = excluded.active_until,
-        agent_id = excluded.agent_id
+        active_until = excluded.active_until
     `).run(owner, id, now, turn, expiresAt, agentId);
     if (!original) {
       addMessage(db, owner, id, { id: turn, kind: "user", text: message }, reference);

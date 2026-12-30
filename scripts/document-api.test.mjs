@@ -19,24 +19,28 @@ async function listen(server) {
 test("CLABI document versions, isolation, retries and expired turns", { timeout: 30000 }, async t => {
   const dir = await mkdtemp(join(tmpdir(), "clabi-documents-"));
   const path = join(dir, "history.sqlite");
-  const previous = new DatabaseSync(path);
+  const seed = new DatabaseSync(path);
   const day = 86_400_000;
   const now = Date.now();
   const scheduled = new Date(now).setUTCHours(18, 0, 0, 0);
   const cleanup = scheduled <= now ? scheduled : scheduled - day;
-  const cutoff = cleanup - 365 * day;
-  previous.exec(`
+  seed.exec(`
+    CREATE TABLE users (
+      owner_id TEXT PRIMARY KEY, type TEXT NOT NULL, created_at INTEGER NOT NULL,
+      last_active_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, history_key TEXT
+    ) STRICT;
+    INSERT INTO users (owner_id, type, created_at, last_active_at, expires_at)
+      VALUES ('expired', 'guest', 1, 1, ${cleanup}), ('recent', 'guest', 1, 1, ${cleanup + 1});
     CREATE TABLE conversations (
-      owner_id TEXT NOT NULL, id TEXT NOT NULL, updated_at INTEGER NOT NULL,
+      owner_id TEXT NOT NULL, id TEXT NOT NULL, agent_id TEXT NOT NULL, updated_at INTEGER NOT NULL,
       context_id TEXT, pending_task_id TEXT, active_turn TEXT,
       active_until INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (owner_id, id)
     ) STRICT;
-    INSERT INTO conversations (owner_id, id, updated_at)
-      VALUES ('legacy-owner', 'first', 100), ('legacy-owner', 'second', ${now}),
-             ('expired', 'first', ${cutoff}), ('recent', 'first', ${cutoff + 1});
+    INSERT INTO conversations (owner_id, id, agent_id, updated_at)
+      SELECT owner_id, 'first', 'agent-work:react', last_active_at FROM users;
     CREATE TABLE messages (
       sequence INTEGER PRIMARY KEY, owner_id TEXT NOT NULL, conversation_id TEXT NOT NULL,
-      id TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL,
+      id TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, document_ref TEXT,
       UNIQUE(owner_id, conversation_id, id),
       FOREIGN KEY(owner_id, conversation_id) REFERENCES conversations(owner_id, id)
     ) STRICT;
@@ -51,7 +55,7 @@ test("CLABI document versions, isolation, retries and expired turns", { timeout:
     INSERT INTO document_versions
       SELECT owner_id, id, 'doc', 1, 'draft', 'agent', updated_at FROM conversations;
   `);
-  previous.close();
+  seed.close();
   const agent = createServer(async (request, response) => {
     let raw = "";
     for await (const chunk of request) raw += chunk;
@@ -123,7 +127,6 @@ test("CLABI document versions, isolation, retries and expired turns", { timeout:
   const ownerId = owner.split("=")[1];
   const initial = new DatabaseSync(path);
   const guest = initial.prepare("SELECT * FROM users WHERE owner_id = ?").get(ownerId);
-  const migrated = initial.prepare("SELECT * FROM users WHERE owner_id = 'legacy-owner'").get();
   for (const table of ["users", "conversations", "messages", "document_versions"]) {
     const exists = initial.prepare(`SELECT 1 FROM ${table} WHERE owner_id = ?`);
     assert.equal(exists.get("expired"), undefined, table);
@@ -132,9 +135,6 @@ test("CLABI document versions, isolation, retries and expired turns", { timeout:
   initial.close();
   assert.equal(guest.type, "guest");
   assert.equal(guest.expires_at - guest.created_at, 365 * 86_400_000);
-  assert.equal(migrated.created_at, 100);
-  assert.equal(migrated.last_active_at, now);
-  assert.equal(migrated.expires_at, now + 365 * day);
   const keys = new Map();
   for (const cookie of [owner, other]) {
     const response = await fetch(url, { headers: { cookie } });
@@ -184,7 +184,6 @@ test("CLABI document versions, isolation, retries and expired turns", { timeout:
   assert.equal(list.conversations[0].hasDocuments, true);
   assert.equal(list.conversations[0].documents, undefined);
 
-  const legacy = owner.replace("gov-agent-history-consented=", "gov-agent-history=");
   const revisited = new DatabaseSync(path);
   const updated = revisited.prepare("SELECT * FROM users WHERE owner_id = ?").get(ownerId);
   revisited.prepare("UPDATE users SET expires_at = 0 WHERE owner_id = ?").run(other.split("=")[1]);
@@ -202,14 +201,10 @@ test("CLABI document versions, isolation, retries and expired turns", { timeout:
   assert.equal(updated.expires_at - updated.last_active_at, 365 * 86_400_000);
   assert.ok(updated.expires_at > guest.expires_at);
   assert.ok(updated.last_active_at > guest.last_active_at);
-  const beforeConsent = await fetch(url, { headers: { cookie: legacy } });
-  assert.equal(beforeConsent.headers.get("set-cookie"), null);
-  assert.deepEqual((await beforeConsent.json()).conversations, []);
-  await post(load, 401, legacy);
-  assert.equal(await session(legacy), owner);
+  assert.equal(await session(owner), owner);
 
   const temporaryHeaders = { "X-Temporary-Chat": "a".repeat(32) };
-  const temporary = await fetch(url, { headers: { ...temporaryHeaders, cookie: legacy } });
+  const temporary = await fetch(url, { headers: { ...temporaryHeaders, cookie: owner } });
   assert.equal(temporary.headers.get("set-cookie"), null);
   const temporarySession = await temporary.json();
   temporaryHeaders["X-Chat-Session"] = temporarySession.sessionKey;
@@ -297,9 +292,7 @@ test("CLABI document versions, isolation, retries and expired turns", { timeout:
     assert.equal(revoked.status, 200);
     assert.equal((await revoked.json()).revoked, true);
     const cookies = revoked.headers.getSetCookie();
-    for (const name of ["gov-agent-history-consented", "gov-agent-history"]) {
-      assert.match(cookies.find(value => value.startsWith(name + "=")), /Expires=Thu, 01 Jan 1970/i);
-    }
+    assert.match(cookies.find(value => value.startsWith("gov-agent-history-consented=")), /Expires=Thu, 01 Jan 1970/i);
     for (const table of ["users", "conversations", "messages", "document_versions"]) {
       assert.equal(db.prepare(`SELECT 1 FROM ${table} WHERE owner_id = ?`).get(ownerId), undefined, table);
     }

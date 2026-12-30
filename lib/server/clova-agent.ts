@@ -19,7 +19,7 @@ const timeoutError = {
   text: "에이전트 응답을 기다리는 시간이 초과되었습니다.",
 } satisfies ChatResponse;
 
-export function getDefaultClovaAgentId() {
+function getDefaultClovaAgentId() {
   const id = process.env.CLOVA_AGENT_SLUG?.trim();
   return id && ![".", ".."].includes(id) ? id : undefined;
 }

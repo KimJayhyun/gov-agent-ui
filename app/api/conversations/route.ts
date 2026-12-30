@@ -4,7 +4,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { isHistoryId } from "../../../lib/chat-history";
 import { revokeGuest, deleteConversations, loadDocumentConversation, beginTurn, finishTurn, saveDocument, listConversations } from "../../../lib/server/chat-history";
 import { getAgents, sendReactMessage } from "../../../lib/server/react-agent";
-import { CLOVA_TIMEOUT_MS, getDefaultClovaAgentId, sendClovaMessage } from "../../../lib/server/clova-agent";
+import { CLOVA_TIMEOUT_MS, sendClovaMessage } from "../../../lib/server/clova-agent";
 
 export const runtime = "nodejs";
 
@@ -15,11 +15,6 @@ function respond(body: unknown, status = 200) {
   return NextResponse.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
 }
 
-// Conversations saved before agent selection always belong to CLOVA.
-function legacyAgentId(agents: { id: string }[]) {
-  return getDefaultClovaAgentId() ?? agents.find(({ id }) => id !== reactId)?.id;
-}
-
 export async function GET(request: NextRequest) {
   try {
     const agents = await getAgents();
@@ -27,7 +22,7 @@ export async function GET(request: NextRequest) {
     const response = respond({
       session: session?.session ?? "choice", sessionKey: session?.key,
       conversations: session ? listConversations(session.owner) : [], agents,
-      defaultAgentId: agents[0]?.id, legacyAgentId: legacyAgentId(agents),
+      defaultAgentId: agents[0]?.id,
     });
     if (session?.session === "remembered") renewGuest(request, response, session.owner);
     return response;
@@ -116,7 +111,7 @@ export async function POST(request: NextRequest) {
     if (!agent) return respond({ error: "사용 가능한 에이전트를 선택해 주세요." }, 400);
     const turn = beginTurn(owner, current.key, {
       id: conversationId, turn: turnId, message, agentId: agent.id, document,
-      defaultAgentId: legacyAgentId(agents), timeoutMs: CLOVA_TIMEOUT_MS + 30_000,
+      timeoutMs: CLOVA_TIMEOUT_MS + 30_000,
     });
     if (turn.state === "changed") return respond({ error: conflict }, 412);
     if (turn.state === "stale") return respond({ error: conflict }, 409);

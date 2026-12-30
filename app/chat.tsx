@@ -21,7 +21,6 @@ export function Chat({ appName, logoPath }: ChatProps) {
   const [history, setHistory] = useState<Conversation[]>([]);
   const [agents, setAgents] = useState<AgentOption[]>([]);
   const [defaultAgentId, setDefaultAgentId] = useState<string>();
-  const [legacyAgentId, setLegacyAgentId] = useState<string>();
   const [preferredAgentId, setPreferredAgentId] = useState<string>();
   const [historyStatus, setHistoryStatus] = useState<"loading" | "choice" | "ready" | "error">("loading");
   const [identity, setIdentity] = useState<ChatSession>({});
@@ -44,8 +43,7 @@ export function Chat({ appName, logoPath }: ChatProps) {
   const preferredAgent =
     agents.find(({ id }) => id === (preferredAgentId ?? defaultAgentId)) ??
     agents[0];
-  const agentId = activeConversation?.agentId ?? pending?.agentId ??
-    (agentLocked ? legacyAgentId : preferredAgent?.id);
+  const agentId = activeConversation?.agentId ?? pending?.agentId ?? preferredAgent?.id;
   const activeAgent = agents.find(({ id }) => id === agentId);
   const agentLabel = activeAgent?.label ?? agentId;
   const pendingEntry = pending?.entries[0];
@@ -70,7 +68,7 @@ export function Chat({ appName, logoPath }: ChatProps) {
   const historyRequest = useRef<AbortController | null>(null);
   const consentRequest = useRef<AbortController | null>(null);
 
-  const applyHistory = useCallback(({ conversations, agents, defaultAgentId, legacyAgentId, session, key }: Awaited<ReturnType<typeof loadHistory>>) => {
+  const applyHistory = useCallback(({ conversations, agents, defaultAgentId, session, key }: Awaited<ReturnType<typeof loadHistory>>) => {
     if (session === "choice") {
       for (const request of requests.current.values()) request.abort();
       requests.current.clear();
@@ -85,7 +83,6 @@ export function Chat({ appName, logoPath }: ChatProps) {
     setIdentity(previous => previous.key === key ? previous : { ...previous, key });
     setAgents(agents);
     setDefaultAgentId(defaultAgentId);
-    setLegacyAgentId(legacyAgentId);
     setHistoryStatus(session === "choice" ? "choice" : "ready");
   }, []);
 
