@@ -165,7 +165,7 @@ export function Sidebar({
           </nav>
           {!selection && (
             <Link
-              className={styles.requestLink}
+              className={styles.feedbackLink}
               href="/feedback"
               target={preserveChat ? "_blank" : undefined}
               rel="noopener"

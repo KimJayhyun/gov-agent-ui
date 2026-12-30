@@ -164,7 +164,7 @@
   display: none;
 }
 
-.requestLink {
+.feedbackLink {
   display: flex;
   flex: none;
   align-items: center;
@@ -177,7 +177,7 @@
   text-decoration: none;
 }
 
-.requestLink:hover {
+.feedbackLink:hover {
   background: var(--soft);
   color: var(--accent-deep);
 }
