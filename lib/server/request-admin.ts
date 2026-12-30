@@ -11,12 +11,12 @@ const options = {
   path: "/admin/requests",
 } as const;
 
-function adminKey() {
-  return process.env.REQUEST_ADMIN_KEY?.trim();
+function adminPassword() {
+  return process.env.REQUEST_ADMIN_PASSWORD?.trim();
 }
 
 export function adminConfigured() {
-  return Boolean(adminKey());
+  return Boolean(adminPassword());
 }
 
 function matches(a: string, b: string) {
@@ -30,7 +30,7 @@ function signature(key: string, expires: string) {
 }
 
 export async function loginAdmin(input: string) {
-  const key = adminKey();
+  const key = adminPassword();
   if (!key || !matches(input, key)) return false;
   const expires = String(Date.now() + lifetime * 1000);
   (await cookies()).set(cookieName, `${expires}.${signature(key, expires)}`, {
@@ -40,7 +40,7 @@ export async function loginAdmin(input: string) {
 }
 
 export async function isAdmin() {
-  const key = adminKey();
+  const key = adminPassword();
   const value = (await cookies()).get(cookieName)?.value;
   if (!key || !value) return false;
   const [expires, mac] = value.split(".");
