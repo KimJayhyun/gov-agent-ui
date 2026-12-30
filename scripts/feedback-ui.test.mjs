@@ -110,4 +110,21 @@ test("feedback submission and admin workflow", { timeout: 60000 }, async t => {
     await row.getByRole("button", { name: "다시 조회" }).click();
     await row.locator('[data-status="완료"]').waitFor();
   });
+
+  await t.test("retries reuse the receipt for equivalent content, but a new category is distinct", async () => {
+    await page.goto("/feedback");
+    await page.fill("#content", "재시도");
+    for (const text of ["재시도", " 재시도 "]) {
+      await page.fill("#content", text);
+      await page.route("**/feedback", loseResponse, { times: 1 });
+      await page.click("form button");
+      await page.locator("form [role=alert]").waitFor();
+      await page.locator("form button:enabled").waitFor();
+      assert.equal(db.prepare("SELECT count(*) AS n FROM feedback WHERE content = '재시도'").get().n, 1);
+    }
+    await page.getByLabel("기타").check();
+    await page.click("form button");
+    await page.locator("div[role=status]").waitFor();
+    assert.equal(db.prepare("SELECT count(*) AS n FROM feedback WHERE content = '재시도'").get().n, 2);
+  });
 });
