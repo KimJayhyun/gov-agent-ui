@@ -922,3 +922,48 @@
 }
 .editTarget span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .editTarget button { flex: none; border: 0; color: inherit; background: transparent; cursor: pointer; }
+
+.sources {
+  grid-column: 2;
+  width: min(100%, 42rem);
+  min-width: 0;
+  margin-top: 0.4rem;
+  font-size: var(--chat-text-size);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.sources strong, .sources small {
+  display: block;
+  color: var(--secondary);
+  font-size: var(--label-size);
+}
+
+.sources > :is(details, div) {
+  padding: 0.6rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.sources summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.sources summary::marker, .sources b, .sources a {
+  color: var(--accent);
+}
+
+.sources p {
+  margin: 0.55rem 0;
+  background: var(--sidebar);
+  border-radius: 0.5rem;
+  padding: 0.75rem;
+  white-space: pre-wrap;
+  max-height: 12rem;
+  overflow: auto;
+}
+
+.sources a {
+  display: inline-block;
+  margin: 0.35rem 1rem 0 0;
+}

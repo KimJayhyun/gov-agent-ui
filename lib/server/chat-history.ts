@@ -1,4 +1,5 @@
 import "server-only";
+import { parseSources } from "../sources";
 import { reactId } from "../chat-stream";
 
 import { randomUUID } from "node:crypto";
@@ -135,30 +136,31 @@ function readConversation(db: DatabaseSync, owner: string, id: string) {
 
 function readMessages(db: DatabaseSync, owner: string, id: string) {
   return db.prepare(`
-    SELECT id, kind, json_quote(text) AS text FROM messages WHERE owner_id = ? AND conversation_id = ?
+    SELECT id, kind, json_quote(text) AS text, sources FROM messages WHERE owner_id = ? AND conversation_id = ?
     ORDER BY sequence
-  `).all(owner, id).map((row) => decodeMessage(row as Entry));
+  `).all(owner, id).map((row) => decodeMessage(row as Pick<Entry, "id" | "kind" | "text">, row.sources));
 }
 
 // Node's SQLite text result stops at a NUL byte. JSON quoting preserves it on reads.
-function decodeMessage(entry: Entry): Entry {
-  return { ...entry, text: JSON.parse(entry.text) as string };
+function decodeMessage(entry: Entry, raw: unknown): Entry {
+  const sources = typeof raw === "string" ? parseSources(JSON.parse(raw)) : [];
+  return { id: entry.id, kind: entry.kind, sources: sources.length ? sources : undefined, text: JSON.parse(entry.text) as string };
 }
 
 export function listConversations(owner: string) {
   const db = getDatabase();
   const rows = db.prepare(`
-    SELECT c.*, m.id AS message_id, m.kind, json_quote(m.text) AS text, d.present AS has_documents
+    SELECT c.*, m.id AS message_id, m.kind, json_quote(m.text) AS text, m.sources, d.present AS has_documents
     FROM conversations c
     JOIN messages m ON m.owner_id = c.owner_id AND m.conversation_id = c.id
     LEFT JOIN (SELECT conversation_id, 1 AS present FROM document_versions
       WHERE owner_id = ? GROUP BY conversation_id) d ON d.conversation_id = c.id
     WHERE c.owner_id = ?
     ORDER BY c.updated_at DESC, c.id, m.sequence
-  `).all(owner, owner) as (ConversationRow & { message_id: string; kind: Entry["kind"]; text: string })[];
+  `).all(owner, owner) as (ConversationRow & { message_id: string; sources: string | null; kind: Entry["kind"]; text: string })[];
   const conversations = new Map<string, Conversation>();
   for (const row of rows) {
-    const entry = decodeMessage({ id: row.message_id, kind: row.kind, text: row.text });
+    const entry = decodeMessage({ id: row.message_id, kind: row.kind, text: row.text }, row.sources);
     const saved = conversations.get(row.id);
     if (saved) saved.entries.push(entry);
     else {
@@ -171,8 +173,8 @@ export function listConversations(owner: string) {
 
 function addMessage(db: DatabaseSync, owner: string, conversationId: string, entry: Entry, reference: string | null = null) {
   db.prepare(`
-    INSERT INTO messages (owner_id, conversation_id, id, kind, text, document_ref) VALUES (?, ?, ?, ?, ?, ?)
-  `).run(owner, conversationId, entry.id, entry.kind, entry.text, reference);
+    INSERT INTO messages (owner_id, conversation_id, id, kind, text, document_ref, sources) VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(owner, conversationId, entry.id, entry.kind, entry.text, reference, entry.sources ? JSON.stringify(parseSources(entry.sources)) : null);
 }
 
 function readDocuments(db: DatabaseSync, owner: string, id: string) {
@@ -279,6 +281,7 @@ export function finishTurn(owner: string, id: string, turn: string, expiresAt: n
         (target && latestDocument(db, owner, id, target) === undefined)) return;
     addMessage(db, owner, id, {
       id: `${turn}-reply`, kind: reply.status === "error" ? "error" : "agent", text: reply.text,
+      sources: reply.status === "completed" ? reply.sources : undefined,
     });
     if (row.agent_id === reactId && reply.status === "completed" && reply.documents) {
       for (const [artifactId, text] of reply.documents) {

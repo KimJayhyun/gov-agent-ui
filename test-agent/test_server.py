@@ -3,6 +3,7 @@ import unittest
 from contextlib import closing
 from http.client import HTTPConnection
 from threading import Thread
+from urllib.request import urlopen
 from uuid import uuid4
 
 from server import LIST_PATH, PREFIX, MockServer
@@ -116,6 +117,35 @@ class AgentHttpTests(unittest.TestCase):
         self.assertEqual(events[-1]["statusUpdate"]["status"]["state"], "TASK_STATE_COMPLETED")
         _, _, body = self.rpc("GetTask", {"id": task["id"]})
         self.assertEqual(json.loads(body)["result"]["status"]["state"], "TASK_STATE_COMPLETED")
+
+    def test_source_snapshot_and_links(self):
+        code, mime, body = self.message("/sources", "SendStreamingMessage")
+        self.assertEqual((code, mime), (200, "text/event-stream"))
+        events = [json.loads(frame.removeprefix("data: "))["result"]
+                  for frame in body.decode().strip().split("\n\n")]
+        self.assertEqual(events[-1]["statusUpdate"]["status"]["state"], "TASK_STATE_COMPLETED")
+        updates = [e["artifactUpdate"] for e in events if "artifactUpdate" in e]
+        self.assertEqual([u["artifact"]["artifactId"] for u in updates],
+                         ["result", "reasoning", "result", "result", "result"])
+        self.assertEqual([u.get("append", False) for u in updates], [False, False, False, True, False])
+        self.assertTrue(updates[-1]["lastChunk"])
+        for update in updates[:-1]:
+            self.assertEqual(len(update["artifact"]["parts"]), 1)
+        text, citations = updates[-1]["artifact"]["parts"]
+        self.assertEqual(text["text"], "".join(u["artifact"]["parts"][0]["text"] for u in updates[2:4]))
+        self.assertEqual(citations["mediaType"], "application/json")
+        document, law = citations["data"]
+        self.assertEqual((document["start_page"], document["end_page"]), ("3", "4"))
+        self.assertIn("label", law)
+        self.assertNotIn("download_url", law)
+        for field in ("url", "preview_url", "download_url"):
+            with urlopen(document[field], timeout=3) as response:
+                self.assertEqual(response.status, 200)
+                self.assertIn(document["snippet"], response.read().decode())
+                self.assertEqual(response.headers.get_content_disposition(),
+                                 "attachment" if field == "download_url" else None)
+        _, _, body = self.message("/sources")
+        self.assertEqual(json.loads(body)["result"]["task"]["artifacts"][0], updates[-1]["artifact"])
 
     def test_failed_work_and_cancel(self):
         code, _, body = self.message("/fail")

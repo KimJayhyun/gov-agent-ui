@@ -41,7 +41,7 @@ npm ci --offline --cache ./package/npm-cache --no-audit --no-fund
 
 `http://localhost:3000`을 엽니다. 다른 UI 포트가 필요하면 `./start-local.sh --port 3001`을 사용합니다. 스크립트가 모의 서버용 포트를 자동으로 선택하고, 필요한 경우 Next.js 의존성을 설치합니다. Ctrl+C로 두 서버를 함께 종료할 수 있습니다.
 
-채팅 화면은 `/api/conversations`에서 대화 이력을 조회하고 `/api/chat`으로 메시지를 전송합니다. 통합 실행은 별도 DB `data/chat-local.sqlite3`를 사용합니다. 통합 실행은 모의 서버 연결 설정을 전달하므로 `.env.local`을 만들 필요가 없습니다. 선택 메뉴에 **일반 안내**와 **문서 안내**가 나타납니다. 채팅창에 `/ask`를 보내면 되묻기를, `/fail`을 보내면 작업 실패를 확인할 수 있습니다.
+채팅 화면은 `/api/conversations`에서 대화 이력을 조회하고 `/api/chat`으로 메시지를 전송합니다. 통합 실행은 별도 DB `data/chat-local.sqlite3`를 사용합니다. 통합 실행은 모의 서버 연결 설정을 전달하므로 `.env.local`을 만들 필요가 없습니다. 선택 메뉴에 **일반 안내**와 **문서 안내**가 나타납니다. 채팅창에 `/sources`를 보내면 답변 아래에서 모의 출처와 발췌문을 확인할 수 있습니다. `/ask`를 보내면 되묻기를, `/fail`을 보내면 작업 실패를 확인할 수 있습니다.
 
 ## 사용자 의견 확인
 
@@ -159,7 +159,7 @@ SQLite의 `users.owner_id`는 기존 대화의 `owner_id`와 같습니다. `type
 
 ## Markdown 문서 작성과 편집
 
-문서 작성은 **CLABI Agent**에서만 지원합니다. 위의 ReAct 설정으로 연결한 뒤 “문서 생성 도구로 주간보고 초안 작성해줘.”를 보내세요. CLOVA Studio 에이전트와 로컬 모의 서버의 **일반 안내**, **문서 안내**는 `SendMessage`의 결과를 채팅 답변으로만 표시합니다.
+문서 작성은 **CLABI Agent**에서만 지원합니다. 위의 ReAct 설정으로 연결한 뒤 “문서 생성 도구로 주간보고 초안 작성해줘.”를 보내세요. CLOVA Studio 에이전트와 로컬 모의 서버의 **일반 안내**, **문서 안내**는 `SendStreamingMessage`의 결과를 채팅 답변으로만 표시합니다.
 
 첫 문서가 도착하면 데스크톱은 오른쪽 패널, 모바일은 채팅을 덮는 미리보기를 엽니다. 새로고침 후에는 대화 목록에서 기존 대화를 선택하고 **문서 보기**를 누릅니다.
 
@@ -176,9 +176,11 @@ SQLite의 `users.owner_id`는 기존 대화의 `owner_id`와 같습니다. `type
 
 ## 대화 스트리밍
 
-브라우저가 CLABI Agent에 대해 `POST /api/chat`에 `Accept: text/event-stream`을 보내면 서버가 ReAct의 `message/stream`을 호출합니다. 서버는 SSE의 개별 문서 이벤트와 완료 Task의 문서 목록, 단일 JSON Task 응답을 처리합니다. SSE의 각 `data`는 JSON 객체입니다.
+브라우저가 `POST /api/chat`에 `Accept: text/event-stream`을 보내면 CLOVA 에이전트는 [SendStreamingMessage](https://alpha-docs.clovastudio-gov.com/api-reference/a2a-streaming)로 호출합니다. `result`만 채팅에 표시하고 `append: true`가 아닌 조각은 기존 답변을 교체합니다. 마지막 작업 상태가 완료일 때만 답변을 확정합니다.
 
-- `statusUpdate`는 작업 상태와 메시지 조각을 전달합니다. 진행 설명이 있으면 `label`에 담습니다.
+CLABI Agent는 ReAct의 `message/stream`을 호출합니다. 서버는 SSE의 개별 문서 이벤트와 완료 Task의 문서 목록, 단일 JSON Task 응답을 처리합니다. SSE의 각 `data`는 JSON 객체입니다.
+
+- `statusUpdate`는 작업 상태와 메시지 조각을 전달합니다. `replace: true`이면 기존 답변을 교체합니다. 진행 설명이 있으면 `label`에 담습니다.
 - `artifactUpdate`는 `artifactId`별 Markdown 원문을 `text`에 담습니다. `append`가 참이면 이어 붙이고, 그 외에는 교체합니다. `lastChunk`는 해당 문서의 마지막 조각을 표시합니다.
 - `done`은 SQLite에 저장한 `conversation`을 전달합니다. 에이전트 오류도 기존 방식대로 대화에 기록합니다. 저장 실패 시에는 `error` 이벤트를 보냅니다.
 

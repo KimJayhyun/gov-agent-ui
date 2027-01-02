@@ -1,10 +1,10 @@
 export const reactId = "agent-work:react";
 
 export type ChatUpdate =
-  | { type: "statusUpdate"; state: string; text: string; label?: string }
+  | { type: "statusUpdate"; state: string; text: string; label?: string; replace?: boolean }
   | { type: "artifactUpdate"; artifactId: string; text: string; append: boolean; lastChunk: boolean };
 
-// CLABI and /api/chat use JSON in SSE data fields.
+// CLABI, CLOVA and /api/chat use JSON in SSE data fields.
 export async function* readEvents(body: ReadableStream<Uint8Array>) {
   const reader = body.getReader();
   const decoder = new TextDecoder();

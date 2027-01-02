@@ -1,4 +1,7 @@
 import "server-only";
+import { parseSources, type Source } from "../sources";
+
+import { readEvents, type ChatUpdate } from "../chat-stream";
 
 import { randomUUID } from "node:crypto";
 import type { ChatRequest, ChatResponse } from "../chat-contract";
@@ -147,14 +150,8 @@ function readTextParts(parts: unknown): string {
     .join("");
 }
 
-function readResultText(artifacts: unknown): string {
-  if (!Array.isArray(artifacts)) return "";
-
-  return artifacts
-    .map(readObject)
-    .filter((artifact) => artifact?.artifactId === "result")
-    .map((artifact) => readTextParts(artifact?.parts))
-    .join("");
+function readSources(parts: unknown): Source[] {
+  return Array.isArray(parts) ? parts.flatMap(part => parseSources(readObject(part)?.data)) : [];
 }
 
 function readReply(value: unknown, requestId: string): ChatResponse {
@@ -171,10 +168,15 @@ function readReply(value: unknown, requestId: string): ChatResponse {
     return upstreamError;
   }
 
+  const parts = Array.isArray(task?.artifacts) ? task.artifacts.flatMap(artifact =>
+    artifact?.artifactId === "result" && Array.isArray(artifact.parts) ? artifact.parts : []) : [];
+  return taskReply(contextId, taskId, status, readTextParts(parts), readSources(parts));
+}
+
+function taskReply(contextId: string, taskId: string, status: Record<string, unknown> | undefined, text: string, sources: Source[]): ChatResponse {
   switch (status?.state) {
     case "TASK_STATE_COMPLETED": {
-      const text = readResultText(task?.artifacts);
-      return text.trim() ? { status: "completed", text, contextId, taskId } : upstreamError;
+      return text.trim() ? { status: "completed", text, sources: sources.length ? sources : undefined, contextId, taskId } : upstreamError;
     }
     case "TASK_STATE_INPUT_REQUIRED": {
       const text = readTextParts(readObject(status.message)?.parts);
@@ -194,10 +196,47 @@ function readReply(value: unknown, requestId: string): ChatResponse {
   }
 }
 
+async function readStream(body: ReadableStream<Uint8Array>, requestId: string, emit: (event: ChatUpdate) => void): Promise<ChatResponse> {
+  let text = "";
+  const sources: Source[] = [];
+  let taskId: string | undefined;
+  let contextId: string | undefined;
+  let finalStatus: Record<string, unknown> | undefined;
+  for await (const rpc of readEvents(body)) {
+    if (rpc?.jsonrpc !== "2.0" || rpc.id !== requestId || rpc.error || !rpc.result) return upstreamError;
+    const { task, statusUpdate, artifactUpdate } = rpc.result;
+    if (task) {
+      if (taskId || typeof task.id !== "string" || !task.id ||
+          typeof task.contextId !== "string" || !task.contextId) return upstreamError;
+      taskId = task.id;
+      contextId = task.contextId;
+      continue;
+    }
+    const update = statusUpdate ?? artifactUpdate;
+    if (!taskId || !contextId || update?.taskId !== taskId || update.contextId !== contextId) return upstreamError;
+    if (statusUpdate) {
+      // Attachment failures may be followed by more work and a successful completion.
+      finalStatus = readObject(statusUpdate.status);
+      continue;
+    }
+    finalStatus = undefined;
+    if (artifactUpdate.artifact?.artifactId !== "result") continue;
+    const chunk = readTextParts(artifactUpdate.artifact.parts);
+    // The final snapshot and tool-call resets both omit append.
+    const replace = artifactUpdate.append !== true;
+    if (replace) sources.length = 0;
+    sources.push(...readSources(artifactUpdate.artifact.parts));
+    text = replace ? chunk : text + chunk;
+    emit({ type: "statusUpdate", state: "TASK_STATE_WORKING", text: chunk, replace });
+  }
+  return contextId && taskId ? taskReply(contextId, taskId, finalStatus, text, sources) : upstreamError;
+}
+
 export async function sendClovaMessage(
   { message, contextId, taskId }: ChatRequest,
   requestSignal: AbortSignal,
   agentSlug: string,
+  emit?: (event: ChatUpdate) => void,
 ): Promise<ChatResponse> {
   const config = agentSlug && ![".", ".."].includes(agentSlug)
     ? getClovaConfig(`/api/v1/external/agents/v2/${encodeURIComponent(agentSlug)}/a2a`)
@@ -222,7 +261,7 @@ export async function sendClovaMessage(
       body: JSON.stringify({
         jsonrpc: "2.0",
         id: requestId,
-        method: "SendMessage",
+        method: emit ? "SendStreamingMessage" : "SendMessage",
         params: {
           message: {
             messageId: randomUUID(),
@@ -243,6 +282,13 @@ export async function sendClovaMessage(
       return response.status === 504 ? timeoutError : upstreamError;
     }
 
+    if (emit) {
+      if (!response.body || !response.headers.get("content-type")?.startsWith("text/event-stream")) {
+        await response.body?.cancel();
+        return upstreamError;
+      }
+      return await readStream(response.body, requestId, emit);
+    }
     const body: unknown = await response.json();
     return readReply(body, requestId);
   } catch {

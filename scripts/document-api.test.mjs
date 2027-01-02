@@ -66,8 +66,8 @@ test("CLABI document versions, isolation, retries and expired turns", { timeout:
     }
     let raw = "";
     for await (const chunk of request) raw += chunk;
-    const { id, params } = JSON.parse(raw);
-    if (request.url === "/api/v1/external/agents/v2/test-clova/a2a") {
+    const { id, params, method } = JSON.parse(raw);
+    if (method === "SendMessage" && request.url === "/api/v1/external/agents/v2/test-clova/a2a") {
       response.end(JSON.stringify({ id, jsonrpc: "2.0", result: { task: {
         id: "task", contextId: "clova-context", status: { state: "TASK_STATE_COMPLETED" },
         artifacts: [{ artifactId: "result", parts: [{ text: "CLOVA reply" }] }],
@@ -75,6 +75,35 @@ test("CLABI document versions, isolation, retries and expired turns", { timeout:
       return;
     }
     const prompt = params.message.parts[0].text;
+    if (request.url.endsWith("/test-clova/a2a")) {
+      assert.equal(method, "SendStreamingMessage");
+      response.setHeader("Content-Type", "text/event-stream");
+      const ids = { taskId: "task", contextId: "context" };
+      const emit = result => response.write(`data: ${JSON.stringify({ jsonrpc: "2.0", id, result })}\n\n`);
+      const status = state => emit({ statusUpdate: { ...ids, status: {
+        state, message: { parts: [{ text: "추가 질문" }] },
+      } } });
+      const part = (text, flags = {}, artifactId = "result") => emit({
+        artifactUpdate: { ...ids, ...flags, artifact: { artifactId, parts: [{ text }, { mediaType: "application/json", data: flags.lastChunk
+          ? [{ ref: 1, document_title: "안내서", snippet: "요약", url: "javascript:alert(1)" }, { label: "법령" }, null]
+          : [{ document_title: "이전 자료" }] }] } },
+      });
+      emit({ task: { id: ids.taskId, contextId: ids.contextId } });
+      if (prompt === "ask") {
+        status("TASK_STATE_INPUT_REQUIRED");
+      } else {
+        status("TASK_STATE_FAILED");
+        status("TASK_STATE_WORKING");
+        part("검색 중");
+        part("비공개", {}, "reasoning");
+        part("최종");
+        part(" 답변", { append: true });
+        part("최종 답변!", { lastChunk: true });
+        if (prompt !== "disconnect") status("TASK_STATE_COMPLETED");
+      }
+      response.end();
+      return;
+    }
     const edit = prompt.includes("document_id");
     const content = edit ? JSON.parse(prompt.split("\n").at(-1)).content + " 수정" : "# 초안";
     if (prompt.startsWith("expire")) {
@@ -206,6 +235,30 @@ test("CLABI document versions, isolation, retries and expired turns", { timeout:
   assert.equal(list.session, "remembered");
   assert.equal(list.conversations[0].hasDocuments, true);
   assert.equal(list.conversations[0].documents, undefined);
+
+  await t.test("CLOVA streaming, replacement, interruption and follow-up", async () => {
+    const cookie = await session();
+    const { sessionKey } = await (await fetch(url, { headers: { cookie } })).json();
+    async function stream(message) {
+      const response = await fetch(chatUrl, { method: "POST",
+        headers: { cookie, "X-Chat-Session": sessionKey, "Content-Type": "application/json", Accept: "text/event-stream" },
+        body: JSON.stringify({ ...send, agentId: "test-clova", conversationId: message, message }),
+      });
+      assert.equal(response.status, 200);
+      return (await response.text()).trim().split("\n\n").map(frame => JSON.parse(frame.slice(6)));
+    }
+    const events = await stream("answer");
+    const done = events.pop();
+    assert.deepEqual(events.map(e => [e.text, e.replace]),
+      [["검색 중", true], ["최종", true], [" 답변", false], ["최종 답변!", true]]);
+    assert.equal(done.conversation.entries.at(-1).text, "최종 답변!");
+    const sources = [{ ref: 1, document_title: "안내서", snippet: "요약" }, { label: "법령" }];
+    assert.deepEqual(done.conversation.entries.at(-1).sources, sources);
+    const history = await (await fetch(url, { headers: { cookie } })).json();
+    assert.deepEqual(history.conversations.find(c => c.id === "answer").entries.at(-1).sources, sources);
+    assert.equal((await stream("disconnect")).at(-1).conversation.entries.at(-1).kind, "error");
+    assert.equal((await stream("ask")).at(-1).conversation.context.pendingTaskId, "task");
+  });
 
   const revisited = new DatabaseSync(path);
   const updated = revisited.prepare("SELECT * FROM users WHERE owner_id = ?").get(ownerId);

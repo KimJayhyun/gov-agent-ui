@@ -74,6 +74,9 @@ export function getDatabase() {
       connection.exec("ALTER TABLE conversations ADD COLUMN agent_id TEXT");
     }
     const messages = connection.prepare("PRAGMA table_info(messages)").all();
+    if (!messages.some(({ name }) => name === "sources")) {
+      connection.exec("ALTER TABLE messages ADD COLUMN sources TEXT");
+    }
     if (!messages.some(({ name }) => name === "document_ref")) {
       connection.exec("ALTER TABLE messages ADD COLUMN document_ref TEXT");
     }
