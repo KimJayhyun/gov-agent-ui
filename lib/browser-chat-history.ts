@@ -1,4 +1,4 @@
-import { reactId, readEvents, type ChatUpdate } from "./chat-stream";
+import { readEvents, type ChatUpdate } from "./chat-stream";
 import { isAgentOption, isConversation, type Conversation, type DocumentRef } from "./chat-history";
 
 const endpoint = "/api/conversations";
@@ -168,7 +168,7 @@ export async function sendHistoryMessage(
   };
   const headers = sessionHeaders(identity);
   headers.set("Content-Type", "application/json");
-  headers.set("Accept", agentId === reactId ? "text/event-stream" : "application/json");
+  headers.set("Accept", "text/event-stream");
   const response = await fetch("/api/chat", {
     method: "POST",
     signal,

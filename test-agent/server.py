@@ -82,7 +82,7 @@ class MockAgent:
         self.tasks = {}
         self.lock = Lock()
 
-    def prepare_message(self, params):
+    def prepare_message(self, params, base_url):
         message = params.get("message")
         if not isinstance(message, dict) or message.get("role") != "user":
             raise invalid_params("expected a message with role user")
@@ -144,8 +144,20 @@ class MockAgent:
         else:
             turn = len(context_tasks)
             answer = f"모의 에이전트 응답 ({turn}번째 작업)\n\n{text}"
+            if text.strip() == "/sources":
+                answer = "신청서와 구비 서류를 함께 제출하세요. 접수 후 처리 상황을 확인할 수 있습니다."
             final["status"] = status(COMPLETED)
             final["artifacts"] = [answer_artifact(answer)]
+            if text.strip() == "/sources":
+                final["artifacts"][0]["parts"].append({"mediaType": "application/json", "data": [
+                    {"ref": 1, "document_title": "민원 신청 안내서.txt", "document_id": "doc-1",
+                     "collection_id": "collection-1", "chunk_id": "chunk-3", "score": 0.93,
+                     "metadata": {"year": 2026}, "collection_name": "모의 민원 자료",
+                     "start_page": "3", "end_page": "4", "snippet": "신청서와 구비 서류를 함께 제출합니다.",
+                     "url": base_url + "/sample/original", "preview_url": base_url + "/sample/preview",
+                     "download_url": base_url + "/sample/download"},
+                    {"ref": 2, "label": "민원 처리 절차 안내", "snippet": "접수 후 처리 상황을 확인할 수 있습니다."},
+                ]})
             final["history"].append(agent_message(answer))
 
         # Usage is deterministic fixture data, not tokenizer output.
@@ -238,6 +250,16 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         url = urlsplit(self.path)
+        if url.path in {"/sample/original", "/sample/preview", "/sample/download"}:
+            body = "민원 신청 안내서 (모의 자료)\n3–4쪽 신청서와 구비 서류를 함께 제출합니다.".encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            if url.path == "/sample/download":
+                self.send_header("Content-Disposition", 'attachment; filename="guide.txt"')
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if url.path != LIST_PATH:
             self.send_empty(404)
             return
@@ -319,7 +341,7 @@ class Handler(BaseHTTPRequestHandler):
     def send_message(self, agent, request_id, method, params):
         streaming = method == "SendStreamingMessage"
         with agent.lock:
-            initial, final, usage = agent.prepare_message(params)
+            initial, final, usage = agent.prepare_message(params, f"http://127.0.0.1:{self.server.server_port}")
             agent.tasks[final["id"]] = (
                 {**initial, "status": status(WORKING)} if streaming else final
             )
@@ -344,7 +366,8 @@ class Handler(BaseHTTPRequestHandler):
             emit({"statusUpdate": {**ids, "status": value, **fields}})
 
         def update_artifact(text, **flags):
-            emit({"artifactUpdate": {**ids, "artifact": answer_artifact(text), **flags}})
+            artifact = final["artifacts"][0] if flags.get("lastChunk") else answer_artifact(text)
+            emit({"artifactUpdate": {**ids, "artifact": artifact, **flags}})
 
         try:
             self.send_response(200)
@@ -356,6 +379,12 @@ class Handler(BaseHTTPRequestHandler):
             update_status(status(WORKING, agent_message("Working on the request.")))
             if final["status"]["state"] == COMPLETED:
                 answer = final["artifacts"][0]["parts"][0]["text"]
+                if len(final["artifacts"][0]["parts"]) > 1:
+                    update_artifact("검색 중입니다.")
+                    emit({"artifactUpdate": {**ids, "artifact": {
+                        "artifactId": "reasoning", "parts": [{"text": "내부 추론 테스트"}],
+                    }}})
+                    time.sleep(self.server.stream_delay)
                 split = len(answer) // 2
                 update_artifact(answer[:split])
                 time.sleep(self.server.stream_delay)

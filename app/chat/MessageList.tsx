@@ -1,3 +1,4 @@
+import { AnswerSources } from "./AnswerSources";
 import { useEffect, useRef } from "react";
 import type { Entry } from "../../lib/chat-history";
 import { AgentAnswer } from "./AgentAnswer";
@@ -43,7 +44,7 @@ export function MessageList({
       followReply.current = scrollHeight - scrollTop - clientHeight < 64;
     }}>
       <div className={styles.transcript} role="log" aria-label="대화 내용">
-        {entries.map(({ id, kind, text }) => (
+        {entries.map(({ id, kind, text, sources }) => (
           <article key={id} className={styles.entry} data-kind={kind}>
             {kind !== "user" && (
               <span
@@ -61,6 +62,7 @@ export function MessageList({
             <div className={styles.bubble}>
               {kind === "agent" ? <AgentAnswer text={text} /> : text}
             </div>
+            {kind === "agent" && !!sources?.length && <AnswerSources sources={sources} />}
           </article>
         ))}
         {sending && (

@@ -309,9 +309,10 @@ function ChatScreen({ appName, logoPath, resetSession }: ChatProps & { resetSess
         const delta = event.type === "statusUpdate" ? event.text : "";
         const progress = event.type === "statusUpdate" ? event.label
           : event.lastChunk ? "답변을 마무리하는 중…" : "문서 수신 중…";
-        if (!delta && !progress) return;
+        const replace = event.type === "statusUpdate" && event.replace;
+        if (!delta && !progress && !replace) return;
         setPendingConversations((current) => current.map((item) =>
-          item.id === id ? { ...item, partial: (item.partial ?? "") + delta, progress } : item,
+          item.id === id ? { ...item, partial: replace ? delta : (item.partial ?? "") + delta, progress } : item,
         ));
       }, reference, identity);
       if (requests.current.get(id) !== controller) return;

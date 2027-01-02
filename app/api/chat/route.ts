@@ -58,11 +58,11 @@ export async function POST(request: NextRequest) {
     const run = async (signal: AbortSignal, emit?: (event: ChatUpdate) => void) => {
       const reply = agent.id === reactId
         ? await sendReactMessage(chatRequest, signal, CLOVA_TIMEOUT_MS, emit, currentDocument, turn.documentIds)
-        : await sendClovaMessage(chatRequest, signal, agent.id);
+        : await sendClovaMessage(chatRequest, signal, agent.id, emit);
       return finishTurn(owner, conversationId, turnId, expiresAt, reply, document);
     };
     const accept = request.headers.get("accept");
-    if (agent.id === reactId && accept?.includes("text/event-stream")) {
+    if (accept?.includes("text/event-stream")) {
       const abort = new AbortController();
       const signal = AbortSignal.any([request.signal, abort.signal]);
       const encoder = new TextEncoder();

@@ -30,7 +30,7 @@ const agent = createServer(async (req, res) => {
   }
   let data = "";
   for await (const chunk of req) data += chunk;
-  const { id } = JSON.parse(data);
+  const { id, method } = JSON.parse(data);
   const result = req.url.includes("test-clova")
     ? {
         task: {
@@ -55,6 +55,19 @@ const agent = createServer(async (req, res) => {
           },
         ],
       };
+  if (result.task && method === "SendStreamingMessage") {
+    const { id: taskId, contextId, status, artifacts } = result.task;
+    const artifact = artifacts[0];
+    artifact.parts.push({ mediaType: "application/json", data: [{ ref: 1, document_title: "QA guide", snippet: "QA excerpt" }] });
+    res.setHeader("Content-Type", "text/event-stream");
+    for (const event of [
+      { task: { id: taskId, contextId, status: { state: "TASK_STATE_SUBMITTED" } } },
+      { artifactUpdate: { taskId, contextId, artifact, lastChunk: true } },
+      { statusUpdate: { taskId, contextId, status } },
+    ]) res.write(`data: ${JSON.stringify({ id, jsonrpc: "2.0", result: event })}\n\n`);
+    res.end();
+    return;
+  }
   res.end(JSON.stringify({ id, jsonrpc: "2.0", result }));
 });
 async function listen(server) {
@@ -328,7 +341,8 @@ async function basic() {
   });
   await run(8, async ({ p }) => {
     await p.getByLabel("에이전트 선택").selectOption("test-clova");
-    await send(p, "Question");
+    const response = await send(p, "Question");
+    assert.match(response.headers()["content-type"], /text\/event-stream/);
     await send(p, "Follow up");
     await click(p, "Keep");
     await click(p, "Question");
@@ -336,6 +350,8 @@ async function basic() {
     await replies.nth(1).waitFor();
     for (const text of await replies.allTextContents())
       assert.match(text, /CLOVA reply/);
+    await replies.first().getByText("QA guide", { exact: false }).click();
+    await replies.first().getByText("QA excerpt").waitFor();
   });
   await run(9, async ({ p, owner }) => {
     await edit(p);

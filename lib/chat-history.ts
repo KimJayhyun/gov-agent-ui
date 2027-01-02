@@ -1,4 +1,5 @@
 export type Entry = {
+  sources?: import("./sources").Source[];
   id: string;
   kind: "user" | "agent" | "error";
   text: string;
